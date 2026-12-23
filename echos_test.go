@@ -24,7 +24,7 @@ func newHouse(t *testing.T, folder string) *house {
 		tokens:    maple.PersonalToken("x"),
 		store:     store,
 		converter: converter,
-		skill:     alexa.NewServer("https://pi.example", alexa.Secret{Path: "x", Key: make([]byte, 32)}, store, converter),
+		skill:     alexa.NewServer("https://pi.example", alexa.Secret{Path: "x", Key: make([]byte, 32)}, store, converter, nil),
 		file:      filepath.Join(folder, "speakers.json"),
 		alias:     "maple music",
 		client:    &amazon.Client{HTTP: &http.Client{Transport: &amazonStub{}}},

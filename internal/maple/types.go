@@ -15,16 +15,43 @@ type Source struct {
 	Edited bool   `json:"edited,omitempty"`
 }
 
+type Playing struct {
+	Track
+	Artwork string `json:"artwork,omitempty"`
+}
+
+type Collection struct {
+	Kind     string `json:"kind"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Subtitle string `json:"subtitle"`
+	Count    int    `json:"count"`
+}
+
+type ArtworkRef struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
+}
+
+type Query struct {
+	Type   string       `json:"type"`
+	Kind   string       `json:"kind"`
+	ID     string       `json:"id"`
+	Offset int          `json:"offset"`
+	Limit  int          `json:"limit"`
+	Items  []ArtworkRef `json:"items"`
+}
+
 type State struct {
-	Track    *Track  `json:"track"`
-	Playing  bool    `json:"playing"`
-	Position float64 `json:"position"`
-	Duration float64 `json:"duration"`
-	Shuffle  bool    `json:"shuffle"`
-	Loop     string  `json:"loop"`
-	Volume   int     `json:"volume"`
-	Source   Source  `json:"source"`
-	Queue    []Track `json:"queue"`
+	Track    *Playing `json:"track"`
+	Playing  bool     `json:"playing"`
+	Position float64  `json:"position"`
+	Duration float64  `json:"duration"`
+	Shuffle  bool     `json:"shuffle"`
+	Loop     string   `json:"loop"`
+	Volume   int      `json:"volume"`
+	Source   Source   `json:"source"`
+	Queue    []Track  `json:"queue"`
 }
 
 type Snapshot struct {
@@ -48,6 +75,9 @@ type Command struct {
 	Snapshot *Snapshot `json:"snapshot"`
 	Tracks   []Track   `json:"tracks"`
 	Next     bool      `json:"next"`
+	Kind     string    `json:"kind"`
+	ID       string    `json:"id"`
+	TrackID  string    `json:"trackId"`
 }
 
 type QueueResult struct {
@@ -66,6 +96,7 @@ type Reply struct {
 type Capabilities struct {
 	Control  bool     `json:"control"`
 	Receive  bool     `json:"receive"`
+	Library  bool     `json:"library"`
 	Commands []string `json:"commands"`
 }
 

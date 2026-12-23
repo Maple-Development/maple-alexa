@@ -256,9 +256,11 @@ func (s *Server) art() object {
 func (s *Server) item(device string, item player.Item) object {
 	address, until := s.audioAddress(device, item)
 	metadata := object{
-		"type":    "TRACK",
-		"name":    label(item.Track.Title),
-		"art":     s.art(),
+		"type": "TRACK",
+		"name": label(item.Track.Title),
+		"art": object{"sources": []object{
+			{"url": s.coverAddress(item.Track.ID), "size": "X_LARGE", "widthPixels": 480, "heightPixels": 480},
+		}},
 		"authors": []object{{"name": label(item.Track.Artist)}},
 	}
 	if item.Track.Album != "" {

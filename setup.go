@@ -61,7 +61,7 @@ func setUp(ctx context.Context, data, address, public, alias string, secret alex
 	if err != nil {
 		return fmt.Errorf("stop the app first, because setup needs the same address: %w", err)
 	}
-	server := alexa.NewServer(public, secret, nil, nil)
+	server := alexa.NewServer(public, secret, nil, nil, nil)
 	returned := make(chan url.Values, 1)
 	mux := http.NewServeMux()
 	mux.Handle("/", server.Handler())

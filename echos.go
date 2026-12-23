@@ -17,6 +17,7 @@ import (
 
 	"github.com/Maple-Development/maple-alexa/internal/alexa"
 	"github.com/Maple-Development/maple-alexa/internal/amazon"
+	"github.com/Maple-Development/maple-alexa/internal/covers"
 	"github.com/Maple-Development/maple-alexa/internal/maple"
 	"github.com/Maple-Development/maple-alexa/internal/player"
 	"github.com/Maple-Development/maple-alexa/internal/skill"
@@ -34,6 +35,7 @@ type house struct {
 	tokens    socketio.TokenSource
 	store     *songs.Store
 	converter *alexa.Converter
+	covers    *covers.Covers
 	skill     *alexa.Server
 	file      string
 	saved     map[string]place
@@ -98,6 +100,10 @@ func (h *house) add(ctx context.Context, name string, at place, speaker player.S
 		Store:   h.store,
 		Speaker: speaker,
 		Prepare: h.converter.Prepare,
+	}
+	device.Memory = filepath.Join(filepath.Dir(h.file), "queues", at.ID+".json")
+	if h.covers != nil {
+		device.Artwork = h.covers
 	}
 	device.Init()
 	h.skill.Add(device.ID, device)

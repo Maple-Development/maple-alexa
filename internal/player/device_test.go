@@ -3,6 +3,8 @@ package player
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -416,5 +418,48 @@ func TestNeverDropsTheLastVolume(t *testing.T) {
 		r.wait(2*time.Second, "volume 10, volume 10")
 		delete(r.speaker.refuse, "volume 10")
 		r.wait(time.Minute, "volume 10")
+	})
+}
+
+func TestCarriesOnAfterARestart(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "queue.json")
+	run(t, "a b c", func(r *rig) {
+		r.Memory = file
+		again := func(after time.Duration) *Device {
+			r.remember()
+			time.Sleep(after)
+			d := &Device{Name: "Echo", Store: r.Store, Memory: file}
+			d.Init()
+			return d
+		}
+		check := func(d *Device, title string, playing bool, position float64) {
+			t.Helper()
+			if state := d.state(); state.Track == nil || state.Track.Title != title || state.Playing != playing || state.Position != position {
+				t.Errorf("came back as %+v %+v", state.Track, state)
+			}
+		}
+		if state := again(0).state(); state.Track != nil {
+			t.Errorf("came back with %+v", state.Track)
+		}
+		r.do(continuing("a", "b c", 20, true), "start, play a at 20")
+		key := r.speaker.key
+		time.Sleep(10 * time.Second)
+		d := again(5 * time.Second)
+		check(d, "a", true, 35)
+		time.Sleep(60 * time.Second)
+		if next, ok := d.Following(key); !ok || next.Track.Title != "b" {
+			t.Errorf("then plays %+v, %v", next, ok)
+		}
+		r.do(do("pause"), "pause")
+		check(again(time.Hour), "a", false, 95)
+		r.do(do("play"), "start, play a at 95")
+		check(again(time.Hour), "a", false, 95)
+		if err := os.WriteFile(file, []byte("{broken"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		r.Memory = ""
+		if state := again(0).state(); state.Track != nil {
+			t.Errorf("a damaged file came back with %+v", state.Track)
+		}
 	})
 }

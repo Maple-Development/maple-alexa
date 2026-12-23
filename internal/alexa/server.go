@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Maple-Development/maple-alexa/internal/covers"
 	"github.com/Maple-Development/maple-alexa/internal/maple"
 	"github.com/Maple-Development/maple-alexa/internal/player"
 	"github.com/Maple-Development/maple-alexa/internal/songs"
@@ -31,6 +32,7 @@ const (
 	arriveAfter = 25 * time.Second
 	lookEvery   = 200 * time.Millisecond
 	startWithin = time.Minute
+	coverWithin = 10 * time.Second
 	expectFor   = 15 * time.Second
 )
 
@@ -72,6 +74,7 @@ type Server struct {
 	secret    Secret
 	store     *songs.Store
 	converter *Converter
+	covers    *covers.Covers
 	verifier  *verifier
 
 	mu       sync.RWMutex
@@ -82,12 +85,13 @@ type Server struct {
 	players  map[string]Player
 }
 
-func NewServer(public string, secret Secret, store *songs.Store, converter *Converter) *Server {
+func NewServer(public string, secret Secret, store *songs.Store, converter *Converter, pictures *covers.Covers) *Server {
 	return &Server{
 		public:    strings.TrimRight(public, "/"),
 		secret:    secret,
 		store:     store,
 		converter: converter,
+		covers:    pictures,
 		players:   map[string]Player{},
 		verifier:  &verifier{},
 	}
@@ -149,6 +153,7 @@ func (s *Server) Endpoint() string {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /music/{path}", s.music)
+	mux.HandleFunc("GET /cover/{track}/{signature}", s.cover)
 	mux.HandleFunc("GET /audio/{device}/{key}/{track}/{until}/{signature}", s.audio)
 	for path, image := range map[string][]byte{"GET /icon.png": icon, "GET /icon-small.png": smallIcon} {
 		mux.HandleFunc(path, func(w http.ResponseWriter, _ *http.Request) {
@@ -235,4 +240,26 @@ func (s *Server) arrival(ctx context.Context, id string) (songs.Song, bool) {
 		case <-time.After(lookEvery):
 		}
 	}
+}
+
+func (s *Server) coverAddress(id string) string {
+	return s.public + "/cover/" + id + "/" + s.sign("cover", id) + ".jpg"
+}
+
+func (s *Server) cover(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("track")
+	if !hmac.Equal([]byte(strings.TrimSuffix(r.PathValue("signature"), ".jpg")), []byte(s.sign("cover", id))) {
+		http.NotFound(w, r)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), coverWithin)
+	defer cancel()
+	picture, err := s.covers.Get(ctx, id, covers.Large)
+	if err != nil || len(picture) == 0 {
+		http.Redirect(w, r, "/icon.png", http.StatusFound)
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Cache-Control", "private, max-age=604800")
+	_, _ = w.Write(picture)
 }
