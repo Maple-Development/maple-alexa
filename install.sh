@@ -106,6 +106,7 @@ fi
 
 systemctl stop maple-alexa 2>/dev/null || true
 install -m 755 "$TEMP/maple-alexa" "$LIB/maple-alexa"
+chown -R maple-alexa:maple-alexa "$DATA"
 
 cat >"$BIN" <<EOF
 #!/bin/sh
