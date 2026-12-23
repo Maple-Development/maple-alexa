@@ -96,6 +96,7 @@ func (d *Device) catchUp(key string) {
 func (d *Device) advance(at int) {
 	d.queue.moveTo(at)
 	d.position, d.since, d.started = 0, time.Now(), true
+	d.settled = time.Now()
 	d.upNext, d.leaving = 0, false
 }
 
@@ -206,7 +207,7 @@ func (d *Device) Fetched(key string) {
 	}
 	switch {
 	case at == d.queue.index && !d.started && d.want && d.synced == d.turn:
-		d.started, d.since = true, time.Now()
+		d.started, d.since, d.settled = true, time.Now(), time.Now()
 	case d.leaving && d.queue.items[at].key == d.upNext:
 		d.advance(at)
 	default:

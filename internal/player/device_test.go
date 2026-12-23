@@ -293,6 +293,8 @@ func TestWaitsForAVoice(t *testing.T) {
 		r.shows("a", false, 20)
 		r.speaker.hear(r.Begin())
 		r.expect("asked for by voice", "play a at 20")
+		r.do(do("pause"), "pause")
+		r.do(do("play"), "resume")
 		r.do(do("next"), "skip, start")
 		r.voice("next", r.Following, "play b at 0")
 		r.shows("b", true, 0)
@@ -334,5 +336,44 @@ func TestAddsToTheQueue(t *testing.T) {
 		}
 		r.do(continuing("b", "", 0, false), "pause")
 		r.do(do("play"), "skip, play b at 0")
+	})
+}
+
+func TestWatchesTheSpeaker(t *testing.T) {
+	run(t, "a b c", func(r *rig) {
+		see := func(title string, playing bool, at time.Duration, volume int) {
+			t.Helper()
+			r.Observe(State{Playing: playing, Title: title, Position: at * time.Second, Volume: volume})
+			synctest.Wait()
+		}
+		r.do(continuing("a", "b c", 0, true), "start, play a at 0")
+		see("Something else", true, 0, 10)
+		r.shows("a", true, 0)
+		time.Sleep(10 * time.Second)
+		see("A", true, 11, 35)
+		r.shows("a", true, 10)
+		if r.state().Volume != 35 {
+			t.Error("missed the volume")
+		}
+		see("a", true, 4, -1)
+		r.shows("a", true, 4)
+		see("a", false, 5, -1)
+		r.shows("a", false, 5)
+		r.expect("paused by voice", "")
+		r.do(do("play"), "resume")
+		time.Sleep(10 * time.Second)
+		see("a", false, 15, -1)
+		see("a", true, 16, -1)
+		r.shows("a", true, 16)
+		r.expect("resumed by voice", "")
+		time.Sleep(80 * time.Second)
+		r.voice("b is loaded early", r.Following, "play b at 0")
+		see("b", true, 3, -1)
+		r.shows("b", true, 3)
+		time.Sleep(10 * time.Second)
+		see("The news", true, 0, -1)
+		r.shows("b", false, 13)
+		r.expect("another app took over", "")
+		r.do(do("play"), "start, play b at 13")
 	})
 }

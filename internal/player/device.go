@@ -46,6 +46,9 @@ type Device struct {
 	leaving  bool
 	upNext   int64
 	touched  time.Time
+	settled  time.Time
+	quiet    time.Time
+	heard    int
 	position time.Duration
 	since    time.Time
 	volume   int
@@ -68,11 +71,13 @@ func (d *Device) Run(ctx context.Context) error {
 	d.Client.On("peer:incoming", d.incoming(ctx))
 	d.Client.On("peer:ended", d.ended)
 	var workers sync.WaitGroup
+	defer d.Store.Keep(d, nil)
 	defer workers.Wait()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	workers.Go(func() { d.drive(ctx) })
 	workers.Go(func() { d.reporting(ctx) })
+	workers.Go(func() { d.watch(ctx) })
 	workers.Go(func() { d.fetchSongs(ctx) })
 	return d.Client.Run(ctx)
 }
@@ -182,6 +187,7 @@ func (d *Device) moveTo(position time.Duration) {
 
 func (d *Device) pause() {
 	d.position, d.started, d.want = d.now(), false, false
+	d.settled = time.Now()
 }
 
 func (d *Device) resume() {
@@ -307,10 +313,9 @@ func (d *Device) ending() (time.Duration, bool) {
 
 func (d *Device) drive(ctx context.Context) {
 	d.mu.Lock()
-	volume := d.volume
+	d.heard = d.volume
 	d.mu.Unlock()
 	last := attempt{turn: -1}
-	var quietSince time.Time
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()
 	for {
@@ -337,19 +342,19 @@ func (d *Device) drive(ctx context.Context) {
 		if before != d.queue.index || position != d.position || playing != d.started {
 			poke(d.report)
 		}
-		turn, wantVolume := d.turn, d.volume
+		turn, volume, louder := d.turn, d.volume, d.volume != d.heard
+		d.heard = d.volume
 		pending := d.synced != d.turn
 		play := d.want && ready && (pending || !d.sounding)
 		hush := d.sounding && (!d.want || pending && !ready)
-		fresh := d.live && (d.sounding || time.Since(quietSince) < resumeWithin)
+		fresh := d.live && (d.sounding || time.Since(d.quiet) < resumeWithin)
 		if hush {
-			d.sounding, quietSince = false, time.Now()
+			d.sounding, d.quiet = false, time.Now()
 		}
 		d.mu.Unlock()
 
-		if wantVolume != volume {
-			d.speak(ctx, "change the volume", func(ctx context.Context) error { return d.Speaker.SetVolume(ctx, wantVolume) })
-			volume = wantVolume
+		if louder {
+			d.speak(ctx, "change the volume", func(ctx context.Context) error { return d.Speaker.SetVolume(ctx, volume) })
 		}
 		if hush {
 			d.speak(ctx, "pause", d.Speaker.Pause)
@@ -363,10 +368,10 @@ func (d *Device) drive(ctx context.Context) {
 
 func (d *Device) play(ctx context.Context, last *attempt, turn int, pending, fresh bool, song songs.Song) time.Duration {
 	if !pending && fresh {
-		if d.speak(ctx, "resume", d.Speaker.Resume) == nil {
+		if err := d.speak(ctx, "resume", d.Speaker.Resume); err == nil || errors.Is(err, ErrByVoice) {
 			d.mu.Lock()
 			if d.want && d.synced == d.turn {
-				d.started, d.since, d.sounding = true, time.Now(), true
+				d.started, d.since, d.sounding, d.settled = true, time.Now(), true, time.Now()
 			}
 			d.mu.Unlock()
 			poke(d.report)

@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"image/png"
 	"io"
 	"math/big"
 	"net/http"
@@ -265,6 +266,16 @@ func TestMusic(t *testing.T) {
 	for _, bad := range [][2]string{{"Alexa", "Dance"}, {queue, "GetNextItem"}} {
 		if got := ask(t, s, bad[0], bad[1], `{}`); got.Header.Name != "ErrorResponse" {
 			t.Errorf("%v gave %+v", bad, got)
+		}
+	}
+}
+
+func TestIcons(t *testing.T) {
+	s, _, _ := newServer(t, "")
+	for path, size := range map[string]int{"/icon.png": 512, "/icon-small.png": 108} {
+		picture, err := png.DecodeConfig(get(t, s, path, "").Body)
+		if err != nil || picture.Width != size || picture.Height != size {
+			t.Errorf("%s is %+v, %v", path, picture, err)
 		}
 	}
 }

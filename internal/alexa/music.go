@@ -107,7 +107,7 @@ func (s *Server) handle(body []byte) object {
 		return message("Alexa", "Response", "2.0", object{})
 	}
 	device := strings.TrimPrefix(content, contentPrefix)
-	speaker := s.players[device]
+	speaker := s.player(device)
 	if speaker == nil {
 		return refuse("CONTENT_NOT_FOUND", "That speaker isn't here any more.")
 	}
@@ -166,12 +166,14 @@ func (s *Server) handle(body []byte) object {
 }
 
 func (s *Server) search(given directive) object {
+	s.mu.RLock()
 	device := ""
 	for _, attribute := range given.Payload.SelectionCriteria.Attributes {
 		if id, ok := s.playlists[attribute.EntityID]; ok {
 			device = id
 		}
 	}
+	s.mu.RUnlock()
 	if device == "" {
 		device = s.latest()
 	}
@@ -185,6 +187,8 @@ func (s *Server) search(given directive) object {
 }
 
 func (s *Server) latest() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	latest, when := "", time.Time{}
 	for id, speaker := range s.players {
 		if at, ok := speaker.Waiting(); ok && (latest == "" || at.After(when)) {

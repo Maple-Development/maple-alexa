@@ -13,10 +13,12 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Cattn/maple-alexa/internal/maple"
@@ -33,6 +35,9 @@ const (
 
 //go:embed icon.png
 var icon []byte
+
+//go:embed icon-small.png
+var smallIcon []byte
 
 type Secret struct {
 	Path string `json:"path"`
@@ -61,9 +66,11 @@ type Server struct {
 	secret    Secret
 	store     *songs.Store
 	converter *Converter
+	verifier  *verifier
+
+	mu        sync.RWMutex
 	players   map[string]Player
 	playlists map[string]string
-	verifier  *verifier
 }
 
 func NewServer(public string, secret Secret, store *songs.Store, converter *Converter) *Server {
@@ -79,8 +86,23 @@ func NewServer(public string, secret Secret, store *songs.Store, converter *Conv
 }
 
 func (s *Server) Add(id, playlist string, speaker Player) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.players[id] = speaker
 	s.playlists[playlist] = id
+}
+
+func (s *Server) Remove(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.players, id)
+	maps.DeleteFunc(s.playlists, func(_, device string) bool { return device == id })
+}
+
+func (s *Server) player(id string) Player {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.players[id]
 }
 
 func (s *Server) Endpoint() string {
@@ -91,10 +113,12 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /music/{path}", s.music)
 	mux.HandleFunc("GET /audio/{device}/{key}/{track}/{until}/{signature}", s.audio)
-	mux.HandleFunc("GET /icon.png", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "image/png")
-		_, _ = w.Write(icon)
-	})
+	for path, image := range map[string][]byte{"GET /icon.png": icon, "GET /icon-small.png": smallIcon} {
+		mux.HandleFunc(path, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(image)
+		})
+	}
 	return mux
 }
 
@@ -153,7 +177,7 @@ func (s *Server) audio(w http.ResponseWriter, r *http.Request) {
 	}
 	defer stream.Close()
 	slog.Info("sending a song", "title", song.Title, "range", r.Header.Get("Range"))
-	if speaker := s.players[device]; speaker != nil && r.Method == http.MethodGet {
+	if speaker := s.player(device); speaker != nil && r.Method == http.MethodGet {
 		s.store.Use(song.ID)
 		speaker.Fetched(key)
 	}

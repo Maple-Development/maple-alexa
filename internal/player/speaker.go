@@ -3,6 +3,7 @@ package player
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 var ErrByVoice = errors.New("this speaker can only be started by voice")
@@ -13,6 +14,17 @@ type Speaker interface {
 	Pause(ctx context.Context) error
 	Resume(ctx context.Context) error
 	SetVolume(ctx context.Context, volume int) error
+}
+
+type State struct {
+	Playing  bool
+	Title    string
+	Position time.Duration
+	Volume   int
+}
+
+type Watched interface {
+	State(ctx context.Context) (State, error)
 }
 
 type ByVoice struct{}

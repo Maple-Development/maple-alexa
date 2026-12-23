@@ -1,15 +1,14 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"io/fs"
 	"log/slog"
-	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -22,8 +21,8 @@ import (
 	"time"
 
 	"github.com/Cattn/maple-alexa/internal/alexa"
+	"github.com/Cattn/maple-alexa/internal/amazon"
 	"github.com/Cattn/maple-alexa/internal/maple"
-	"github.com/Cattn/maple-alexa/internal/player"
 	"github.com/Cattn/maple-alexa/internal/socketio"
 	"github.com/Cattn/maple-alexa/internal/songs"
 )
@@ -37,32 +36,33 @@ func main() {
 
 func run() error {
 	api := flag.String("api", env("MAPLE_API", "https://api.maple.music"), "address of Maple's API")
-	data := flag.String("data", env("MAPLE_DATA", "data"), "folder for songs and the saved login")
+	data := flag.String("data", env("MAPLE_DATA", "data"), "folder for songs and the saved logins")
 	limit := flag.Int64("limit", 5000, "how many MB of songs to keep")
-	names := flag.String("names", "Echo", "names of the speakers, separated by commas")
+	names := flag.String("names", "Echo", "names of the speakers, separated by commas, when you haven't signed in to Amazon")
 	public := flag.String("public", os.Getenv("PUBLIC_URL"), "https address Alexa can reach this at")
 	listen := flag.String("listen", "127.0.0.1:3100", "address to listen on")
 	ffmpeg := flag.String("ffmpeg", env("FFMPEG", "ffmpeg"), "path to ffmpeg")
+	alias := flag.String("skill", env("SKILL_NAME", "maple music"), "what you call the skill when you talk to Alexa")
+	playlist := flag.String("playlist", os.Getenv("SKILL_PLAYLIST"), "one playlist name to use for every speaker")
 	flag.Parse()
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if flag.Arg(0) == "amazon" {
+		return signIn(ctx, *data)
+	}
 	if !strings.HasPrefix(*public, "https://") {
 		return errors.New("set -public to the https address Alexa can reach this at")
 	}
-
 	if os.Getenv("GOMEMLIMIT") == "" {
 		debug.SetMemoryLimit(128 << 20)
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	tokens, err := login(*api, *data)
 	if err != nil {
 		return err
 	}
 	store, err := songs.Open(filepath.Join(*data, "songs"), *limit<<20)
-	if err != nil {
-		return err
-	}
-	ids, err := deviceIDs(filepath.Join(*data, "devices.json"), strings.Split(*names, ","))
 	if err != nil {
 		return err
 	}
@@ -74,57 +74,108 @@ func run() error {
 	if err := converter.Open(); err != nil {
 		return err
 	}
-	skill := alexa.NewServer(*public, secret, store, converter)
-	var devices []*player.Device
-	for at, name := range slices.Sorted(maps.Keys(ids)) {
-		client, err := socketio.New(*api, tokens)
-		if err != nil {
-			return err
-		}
-		device := &player.Device{
-			ID:      ids[name],
-			Name:    name,
-			API:     *api,
-			Client:  client,
-			Store:   store,
-			Speaker: player.ByVoice{},
-			Prepare: converter.Prepare,
-		}
-		device.Init()
-		skill.Add(device.ID, fmt.Sprintf("playlist.maple-%d", at+1), device)
-		devices = append(devices, device)
+	client, err := loadAmazon(*data)
+	if err != nil {
+		return err
 	}
-	return serve(ctx, *listen, skill, devices)
+	home := &house{
+		api:       *api,
+		tokens:    tokens,
+		store:     store,
+		converter: converter,
+		skill:     alexa.NewServer(*public, secret, store, converter),
+		file:      filepath.Join(*data, "speakers.json"),
+		client:    client,
+		alias:     *alias,
+		playlist:  *playlist,
+	}
+	if err := home.open(); err != nil {
+		return err
+	}
+	return serve(ctx, *listen, home, split(*names))
 }
 
-func serve(ctx context.Context, address string, skill *alexa.Server, devices []*player.Device) error {
+func serve(ctx context.Context, address string, home *house, names []string) error {
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		return err
 	}
 	ctx, cancel := context.WithCancel(ctx)
+	defer home.workers.Wait()
 	defer cancel()
 	server := &http.Server{
-		Handler:           skill.Handler(),
+		Handler:           home.skill.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
-	slog.Info("ready for Alexa", "endpoint", skill.Endpoint(), "listening", address)
-	done := make(chan error, len(devices)+1)
+	slog.Info("ready for Alexa", "endpoint", home.skill.Endpoint(), "listening", address)
+	done := make(chan error, 2)
 	go func() { done <- server.Serve(listener) }()
-	for _, device := range devices {
-		go func() { done <- device.Run(ctx) }()
+	if home.client != nil {
+		go func() { done <- home.watch(ctx) }()
+	} else if err := home.named(ctx, names); err != nil {
+		return err
 	}
-	err = <-done
+	select {
+	case err = <-done:
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
 	cancel()
 	closing, stop := context.WithTimeout(context.Background(), 3*time.Second)
 	defer stop()
 	_ = server.Shutdown(closing)
-	for range devices {
-		err = errors.Join(err, <-done)
-	}
 	return err
+}
+
+func signIn(ctx context.Context, data string) error {
+	signIn := amazon.NewSignIn()
+	fmt.Printf("\n1. Open this address and sign in with the Amazon account your Echos are on:\n\n%s\n\n", signIn.Address())
+	fmt.Print("2. You'll land on a page that may look broken. Copy its whole address, paste it here, and press Enter:\n\n")
+	landed := make(chan string, 1)
+	go func() {
+		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		landed <- line
+	}()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case address := <-landed:
+		signIn.HTTP = amazon.HTTP()
+		login, err := signIn.Finish(ctx, address)
+		if err != nil {
+			return err
+		}
+		saved, err := json.Marshal(login)
+		if err != nil {
+			return err
+		}
+		if err := maple.WriteFile(amazonFile(data), saved); err != nil {
+			return err
+		}
+		return showEchos(ctx, &amazon.Client{HTTP: amazon.HTTP(), Login: login})
+	}
+}
+
+func showEchos(ctx context.Context, client *amazon.Client) error {
+	devices, err := client.Devices(ctx)
+	if err != nil {
+		return fmt.Errorf("signed in, but couldn't list your Echos: %w", err)
+	}
+	fmt.Printf("\nSigned in. Maple can play on %d of the %d devices on this account:\n", len(amazon.Echos(devices)), len(devices))
+	echos := amazon.Echos(devices)
+	slices.SortFunc(devices, func(a, b amazon.Device) int { return strings.Compare(a.Name, b.Name) })
+	for _, device := range devices {
+		note := "can't play Maple"
+		if _, ok := echos[device.Serial]; ok {
+			note = "ready"
+		} else if device.PlaysMusicSkills() {
+			note = "offline"
+		}
+		fmt.Printf("- %s (%s): %s\n", device.Name, device.Family, note)
+	}
+	return nil
 }
 
 func env(name, fallback string) string {
@@ -132,6 +183,16 @@ func env(name, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+func split(names string) []string {
+	var list []string
+	for name := range strings.SplitSeq(names, ",") {
+		if name = strings.TrimSpace(name); name != "" && !slices.Contains(list, name) {
+			list = append(list, name)
+		}
+	}
+	return list
 }
 
 func login(api, data string) (socketio.TokenSource, error) {
@@ -150,37 +211,6 @@ func login(api, data string) (socketio.TokenSource, error) {
 			fmt.Printf("\nOpen %s and choose Allow. The code is %s.\n\n", link, code)
 		},
 	}, nil
-}
-
-func deviceIDs(file string, names []string) (map[string]string, error) {
-	saved := map[string]string{}
-	data, err := os.ReadFile(file)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
-	}
-	if err == nil {
-		if err := json.Unmarshal(data, &saved); err != nil {
-			return nil, fmt.Errorf("%s is damaged: %w", file, err)
-		}
-	}
-	ids := map[string]string{}
-	for _, name := range names {
-		if name = strings.TrimSpace(name); name == "" {
-			continue
-		}
-		if saved[name] == "" {
-			saved[name] = newID()
-		}
-		ids[name] = saved[name]
-	}
-	if len(ids) == 0 {
-		return nil, errors.New("name at least one speaker")
-	}
-	data, err = json.MarshalIndent(saved, "", "\t")
-	if err != nil {
-		return nil, err
-	}
-	return ids, maple.WriteFile(file, data)
 }
 
 func newID() string {
