@@ -9,13 +9,19 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
+	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"syscall"
+	"time"
 
+	"github.com/Cattn/maple-alexa/internal/alexa"
 	"github.com/Cattn/maple-alexa/internal/maple"
 	"github.com/Cattn/maple-alexa/internal/player"
 	"github.com/Cattn/maple-alexa/internal/socketio"
@@ -34,7 +40,13 @@ func run() error {
 	data := flag.String("data", env("MAPLE_DATA", "data"), "folder for songs and the saved login")
 	limit := flag.Int64("limit", 5000, "how many MB of songs to keep")
 	names := flag.String("names", "Echo", "names of the speakers, separated by commas")
+	public := flag.String("public", os.Getenv("PUBLIC_URL"), "https address Alexa can reach this at")
+	listen := flag.String("listen", "127.0.0.1:3100", "address to listen on")
+	ffmpeg := flag.String("ffmpeg", env("FFMPEG", "ffmpeg"), "path to ffmpeg")
 	flag.Parse()
+	if !strings.HasPrefix(*public, "https://") {
+		return errors.New("set -public to the https address Alexa can reach this at")
+	}
 
 	if os.Getenv("GOMEMLIMIT") == "" {
 		debug.SetMemoryLimit(128 << 20)
@@ -54,16 +66,62 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	done := make(chan error, len(ids))
-	for name, id := range ids {
+	secret, err := alexa.LoadSecret(filepath.Join(*data, "alexa.json"))
+	if err != nil {
+		return err
+	}
+	converter := &alexa.Converter{FFmpeg: *ffmpeg, Folder: filepath.Join(*data, "converted")}
+	if err := converter.Open(); err != nil {
+		return err
+	}
+	skill := alexa.NewServer(*public, secret, store, converter)
+	var devices []*player.Device
+	for at, name := range slices.Sorted(maps.Keys(ids)) {
 		client, err := socketio.New(*api, tokens)
 		if err != nil {
 			return err
 		}
-		device := &player.Device{ID: id, Name: name, API: *api, Client: client, Store: store, Speaker: &player.Silent{}}
+		device := &player.Device{
+			ID:      ids[name],
+			Name:    name,
+			API:     *api,
+			Client:  client,
+			Store:   store,
+			Speaker: player.ByVoice{},
+			Prepare: converter.Prepare,
+		}
+		device.Init()
+		skill.Add(device.ID, fmt.Sprintf("playlist.maple-%d", at+1), device)
+		devices = append(devices, device)
+	}
+	return serve(ctx, *listen, skill, devices)
+}
+
+func serve(ctx context.Context, address string, skill *alexa.Server, devices []*player.Device) error {
+	listener, err := net.Listen("tcp", address)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	server := &http.Server{
+		Handler:           skill.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
+	}
+	slog.Info("ready for Alexa", "endpoint", skill.Endpoint(), "listening", address)
+	done := make(chan error, len(devices)+1)
+	go func() { done <- server.Serve(listener) }()
+	for _, device := range devices {
 		go func() { done <- device.Run(ctx) }()
 	}
-	for range ids {
+	err = <-done
+	cancel()
+	closing, stop := context.WithTimeout(context.Background(), 3*time.Second)
+	defer stop()
+	_ = server.Shutdown(closing)
+	for range devices {
 		err = errors.Join(err, <-done)
 	}
 	return err

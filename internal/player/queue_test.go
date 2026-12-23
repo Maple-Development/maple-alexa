@@ -82,7 +82,7 @@ func TestQueueShuffles(t *testing.T) {
 	q.add(tracks("z"), false)
 	q.setShuffle(false)
 	check(t, q, "c", "defghz")
-	all := strings.Split(order(q.items), "")
+	all := strings.Split(order(tracksOf(q.items)), "")
 	slices.Sort(all)
 	if strings.Join(all, "") != "abcdefghz" {
 		t.Errorf("lost songs: %v", all)
@@ -90,4 +90,16 @@ func TestQueueShuffles(t *testing.T) {
 	none := newQueue()
 	none.setShuffle(true)
 	check(t, none, "", "")
+}
+
+func TestQueueKeepsPlaceWithRepeatedSongs(t *testing.T) {
+	q := queued("a", "b", "bcb")
+	last := q.items[4].key
+	q.moveTo(q.find(last))
+	check(t, q, "b", "bc")
+	if q.current().key != last {
+		t.Error("moved to the wrong copy")
+	}
+	q.moveTo(0)
+	check(t, q, "a", "bbbc")
 }
