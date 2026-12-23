@@ -8,7 +8,6 @@ import (
 	"github.com/Cattn/maple-alexa/internal/alexa"
 	"github.com/Cattn/maple-alexa/internal/amazon"
 	"github.com/Cattn/maple-alexa/internal/maple"
-	"github.com/Cattn/maple-alexa/internal/skill"
 	"github.com/Cattn/maple-alexa/internal/songs"
 )
 
@@ -48,7 +47,7 @@ func TestEchosComeAndGo(t *testing.T) {
 	kitchen := map[string][2]amazon.Device{"K": echo("Kitchen", "K")}
 	h.update(ctx, kitchen)
 	h.update(ctx, map[string][2]amazon.Device{"K": echo("Kitchen", "K"), "B": echo("Bedroom", "B")})
-	if len(h.running) != 2 || h.running["K"].echo.Phrase != "queue one" || h.running["B"].echo.Phrase != "queue two" {
+	if len(h.running) != 2 {
 		t.Fatalf("running %+v", h.running)
 	}
 	before := h.saved["B"]
@@ -64,12 +63,16 @@ func TestEchosComeAndGo(t *testing.T) {
 	if at, err := again.place("B"); err != nil || at != before {
 		t.Errorf("came back as %+v, was %+v, %v", at, before, err)
 	}
-	for number := range skill.Speakers - 2 {
-		if _, err := again.place(string(rune('a' + number))); err != nil {
-			t.Fatal(err)
-		}
+}
+
+func TestOnlyUsesChosenEchos(t *testing.T) {
+	all := func() map[string][2]amazon.Device {
+		return map[string][2]amazon.Device{"L": echo("Logan’s Room", "L"), "K": echo("Kitchen", "K"), "E": echo("Everywhere", "E")}
 	}
-	if _, err := again.place("one too many"); err == nil {
-		t.Error("made room for too many")
+	for only, want := range map[string]int{"": 3, "logan's room": 1, "Logan’s Room, Kitchen": 2, "Logan": 0} {
+		h := &house{only: split(plain(only))}
+		if got := h.chosen(all()); len(got) != want {
+			t.Errorf("%q chose %d, wanted %d", only, len(got), want)
+		}
 	}
 }

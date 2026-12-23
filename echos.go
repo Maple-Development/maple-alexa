@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,6 +40,7 @@ type house struct {
 
 	client *amazon.Client
 	alias  string
+	only   []string
 	keeper *skill.Setup
 
 	workers sync.WaitGroup
@@ -44,8 +48,7 @@ type house struct {
 }
 
 type place struct {
-	ID     string `json:"id"`
-	Number int    `json:"number"`
+	ID string `json:"id"`
 }
 
 type running struct {
@@ -73,20 +76,7 @@ func (h *house) place(key string) (place, error) {
 	if saved, ok := h.saved[key]; ok {
 		return saved, nil
 	}
-	used := map[int]bool{}
-	for _, saved := range h.saved {
-		used[saved.Number] = true
-	}
 	given := place{ID: newID()}
-	for number := 1; number <= skill.Speakers; number++ {
-		if !used[number] {
-			given.Number = number
-			break
-		}
-	}
-	if given.Number == 0 {
-		return given, fmt.Errorf("there's only room for %d speakers", skill.Speakers)
-	}
 	h.saved[key] = given
 	data, err := json.MarshalIndent(h.saved, "", "\t")
 	if err != nil {
@@ -110,8 +100,7 @@ func (h *house) add(ctx context.Context, name string, at place, speaker player.S
 		Prepare: h.converter.Prepare,
 	}
 	device.Init()
-	playlist, _ := skill.Playlist(at.Number)
-	h.skill.Add(device.ID, playlist, device)
+	h.skill.Add(device.ID, device)
 	h.workers.Go(func() {
 		defer h.skill.Remove(device.ID)
 		if err := device.Run(ctx); err != nil && ctx.Err() == nil {
@@ -143,9 +132,9 @@ func (h *house) watch(ctx context.Context) error {
 		if err != nil {
 			slog.Warn("couldn't list your Echos", "error", err)
 		} else {
-			h.update(ctx, amazon.Echos(devices))
+			h.update(ctx, h.chosen(amazon.Echos(devices)))
 			if first && len(h.running) == 0 {
-				slog.Warn("no Echos are online on this Amazon account", "devices", len(devices))
+				slog.Warn("none of your Echos are online", "looking for", h.only)
 			}
 		}
 		select {
@@ -154,6 +143,19 @@ func (h *house) watch(ctx context.Context) error {
 		case <-time.After(lookEvery):
 		}
 	}
+}
+
+func (h *house) chosen(echos map[string][2]amazon.Device) map[string][2]amazon.Device {
+	if len(h.only) > 0 {
+		maps.DeleteFunc(echos, func(_ string, found [2]amazon.Device) bool {
+			return !slices.ContainsFunc(h.only, func(name string) bool { return strings.EqualFold(name, plain(found[0].Name)) })
+		})
+	}
+	return echos
+}
+
+func plain(name string) string {
+	return strings.TrimSpace(strings.ReplaceAll(name, "’", "'"))
 }
 
 func (h *house) update(ctx context.Context, echos map[string][2]amazon.Device) {
@@ -176,8 +178,7 @@ func (h *house) update(ctx context.Context, echos map[string][2]amazon.Device) {
 			slog.Warn("couldn't add an Echo", "device", found[0].Name, "error", err)
 			continue
 		}
-		_, phrase := skill.Playlist(at.Number)
-		echo := &amazon.Echo{Client: h.client, Device: found[0], Skill: h.alias, Phrase: phrase}
+		echo := &amazon.Echo{Client: h.client, Device: found[0], Skill: h.alias, Expect: func() { h.skill.Expect(at.ID) }}
 		echo.SpeakThrough(found[1])
 		running := &running{echo: echo}
 		var inside context.Context

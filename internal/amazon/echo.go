@@ -2,7 +2,6 @@ package amazon
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -15,7 +14,7 @@ type Echo struct {
 	Client *Client
 	Device Device
 	Skill  string
-	Phrase string
+	Expect func()
 
 	through atomic.Pointer[Device]
 }
@@ -25,13 +24,16 @@ func (e *Echo) SpeakThrough(device Device) {
 }
 
 func (e *Echo) Start(ctx context.Context) error {
-	words := fmt.Sprintf("ask %s to play the %s playlist", e.Skill, e.Phrase)
+	words := "ask " + e.Skill + " to play maple mix"
 	through := e.through.Load()
 	if through == nil {
 		through = &e.Device
 	}
 	if through.Serial != e.Device.Serial {
 		words += " on " + speakable(e.Device.Name)
+	}
+	if e.Expect != nil {
+		e.Expect()
 	}
 	return e.Client.Say(ctx, *through, words)
 }

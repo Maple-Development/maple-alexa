@@ -39,6 +39,7 @@ func run() error {
 	data := flag.String("data", env("MAPLE_DATA", "data"), "folder for songs and the saved logins")
 	limit := flag.Int64("limit", 5000, "how many MB of songs to keep")
 	names := flag.String("names", "Echo", "names of the speakers, separated by commas, when you haven't signed in to Amazon")
+	only := flag.String("echos", os.Getenv("ECHOS"), "names of the only Echos to use, separated by commas")
 	public := flag.String("public", os.Getenv("PUBLIC_URL"), "https address Alexa can reach this at")
 	listen := flag.String("listen", "127.0.0.1:3100", "address to listen on")
 	ffmpeg := flag.String("ffmpeg", env("FFMPEG", "ffmpeg"), "path to ffmpeg")
@@ -94,6 +95,7 @@ func run() error {
 		client:    client,
 		alias:     *alias,
 		keeper:    keeper,
+		only:      split(plain(*only)),
 	}
 	if keeper != nil {
 		home.alias = keeper.State.Alias

@@ -201,8 +201,8 @@ func TestCatalogNames(t *testing.T) {
 	if err := json.Unmarshal(data, &sent); err != nil {
 		t.Fatal(err)
 	}
-	if len(sent.Entities) != Speakers+1 || sent.Entities[0].Names[0].Value != "my queue" || sent.Entities[20].ID != "playlist.maple-20" ||
-		sent.Entities[20].Names[0].Value != "queue twenty" || sent.Entities[0].Updated != "2026-12-23T00:00:00.000Z" {
+	if len(sent.Entities) != 1 || sent.Entities[0].ID != "playlist.maple" || sent.Entities[0].Names[0].Value != "maple mix" ||
+		sent.Entities[0].Updated != "2026-12-23T00:00:00.000Z" {
 		t.Errorf("sent %+v", sent.Entities)
 	}
 }

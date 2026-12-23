@@ -98,7 +98,7 @@ func setUp(ctx context.Context, data, address, public, alias string, secret alex
 		}
 		return err
 	}
-	fmt.Printf("\nDone. Play something on an Echo from Maple, or say \"Alexa, play my queue on %s\".\n", setup.State.Alias)
+	fmt.Printf("\nDone. Play something on an Echo from Maple, or say \"Alexa, play Maple Mix on %s\".\n", setup.State.Alias)
 	return nil
 }
 

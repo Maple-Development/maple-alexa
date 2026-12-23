@@ -22,6 +22,7 @@ const (
 	playlistType  = "AMAZON.MusicPlaylist"
 	playlistUsage = "AlexaMusic.Catalog.MusicPlaylist"
 	catalogTitle  = "Maple"
+	settle        = time.Minute
 )
 
 type State struct {
@@ -83,7 +84,7 @@ func (s *Setup) Run(ctx context.Context) error {
 			return err
 		}
 	}
-	s.Say("Turning the skill on…")
+	s.Say("Turning the skill on. This takes a minute…")
 	return s.Renew(ctx)
 }
 
@@ -206,7 +207,7 @@ func (s *Setup) upload(ctx context.Context) error {
 	if s.State.Uploaded != "" {
 		return nil
 	}
-	s.Say("Teaching Alexa your queue's names…")
+	s.Say("Teaching Alexa your playlist's name…")
 	skill, catalogID := url.PathEscape(s.State.SkillID), url.PathEscape(s.State.Catalog)
 	if err := s.Client.do(ctx, http.MethodPut, "/v0/skills/"+skill+"/catalogs/"+catalogID, nil, nil); err != nil {
 		return err
@@ -264,9 +265,9 @@ func (s *Setup) learn(ctx context.Context) error {
 	if s.State.Ready {
 		return nil
 	}
-	s.Say("Waiting for Alexa to learn them. This usually takes 15 to 30 minutes, and only happens once…")
+	s.Say("Waiting for Alexa to learn it. This usually takes 15 to 30 minutes, and only happens once…")
 	path := "/v0/catalogs/" + url.PathEscape(s.State.Catalog) + "/uploads/" + url.PathEscape(s.State.Uploaded)
-	err := s.until(ctx, "your queue's names", 360, 15*time.Second, func() (bool, error) {
+	err := s.until(ctx, "your playlist's name", 360, 15*time.Second, func() (bool, error) {
 		var upload struct {
 			Steps []struct{ Name, Status string } `json:"ingestionSteps"`
 		}
@@ -276,7 +277,7 @@ func (s *Setup) learn(ctx context.Context) error {
 		for _, step := range upload.Steps {
 			if step.Status == "FAILED" && slices.Contains([]string{"UPLOAD", "SCHEMA_VALIDATION", "ER_INGESTION"}, step.Name) {
 				s.State.Uploaded = ""
-				return false, errors.Join(errors.New("Amazon refused the names, so run setup again to retry"), s.Save())
+				return false, errors.Join(errors.New("Amazon refused the name, so run setup again to retry"), s.Save())
 			}
 			if step.Name == "ER_INGESTION" && step.Status == "SUCCEEDED" {
 				return true, nil
@@ -299,6 +300,9 @@ func (s *Setup) Renew(ctx context.Context) error {
 		return err
 	}
 	if err := s.Client.do(ctx, http.MethodDelete, s.stage("enablement"), nil, nil); err != nil && !missing(err) {
+		return err
+	}
+	if err := s.Wait(ctx, settle); err != nil {
 		return err
 	}
 	if err := s.Client.do(ctx, http.MethodPut, s.stage("enablement"), nil, nil); err != nil {

@@ -22,7 +22,8 @@ const (
 	sampleRate    = 48_000
 	frameSamples  = 1152
 	frameSize     = 576
-	spareFrames   = 4
+	spareFrames   = 5
+	emptyEnd      = frameSize
 	maxConverted  = 6
 	convertWithin = 10 * time.Minute
 )
@@ -40,6 +41,7 @@ type conversion struct {
 	path string
 	size int64
 
+	known   bool
 	mu      sync.Mutex
 	written int64
 	err     error
@@ -84,10 +86,11 @@ func (c *Converter) start(song songs.Song, path string) *conversion {
 		size = (int64(math.Ceil(song.Duration*sampleRate/frameSamples)) + spareFrames) * frameSize
 	}
 	job := &conversion{
-		id:   song.ID,
-		path: filepath.Join(c.Folder, song.ID+".mp3"),
-		size: size,
-		grew: make(chan struct{}),
+		id:    song.ID,
+		path:  filepath.Join(c.Folder, song.ID+".mp3"),
+		size:  size,
+		known: size > 0,
+		grew:  make(chan struct{}),
 	}
 	c.jobs = append(c.jobs, job)
 	c.forget()
@@ -144,7 +147,7 @@ func (j *conversion) run(ffmpeg, path string) error {
 		read, failed := output.Read(buffer)
 		keep := int64(read)
 		if j.size > 0 {
-			keep = min(keep, j.size-total)
+			keep = min(keep, j.size-emptyEnd-total)
 		}
 		if keep > 0 {
 			if _, err := file.Write(buffer[:keep]); err != nil {
@@ -245,6 +248,12 @@ func (c *Converter) Stream(ctx context.Context, song songs.Song, path string) (i
 func (g *growing) Read(buffer []byte) (int, error) {
 	if g.at >= g.job.size {
 		return 0, io.EOF
+	}
+	if end := g.job.size - emptyEnd; g.job.known && g.at >= end {
+		size := min(int64(len(buffer)), g.job.size-g.at)
+		clear(buffer[:size])
+		g.at += size
+		return int(size), nil
 	}
 	if err := g.job.wait(g.ctx, g.at); err != nil {
 		return 0, err

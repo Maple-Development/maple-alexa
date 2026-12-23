@@ -127,7 +127,8 @@ func TestFindsEchos(t *testing.T) {
 func TestControlsAnEcho(t *testing.T) {
 	client, p := setup(t)
 	kitchen := Device{Name: "Kitchen", Serial: "K", Type: "T", Owner: "O"}
-	echo := &Echo{Client: client, Device: kitchen, Skill: "maple music", Phrase: "queue one"}
+	expected := 0
+	echo := &Echo{Client: client, Device: kitchen, Skill: "maple music", Expect: func() { expected++ }}
 	said := func() map[string]any {
 		t.Helper()
 		var sent struct {
@@ -153,13 +154,13 @@ func TestControlsAnEcho(t *testing.T) {
 		}
 	}
 	check(echo.Start(t.Context()))
-	if got := said(); got["text"] != "ask maple music to play the queue one playlist" || got["deviceSerialNumber"] != "K" || got["customerId"] != "O" {
+	if got := said(); got["text"] != "ask maple music to play maple mix" || got["deviceSerialNumber"] != "K" || got["customerId"] != "O" || expected != 1 {
 		t.Errorf("said %v", got)
 	}
-	group := &Echo{Client: client, Device: Device{Name: "Up & Down (stairs)", Serial: "G"}, Skill: "maple music", Phrase: "queue two"}
+	group := &Echo{Client: client, Device: Device{Name: "Up & Down (stairs)", Serial: "G"}, Skill: "maple music"}
 	group.SpeakThrough(kitchen)
 	check(group.Start(t.Context()))
-	if got := said(); got["text"] != "ask maple music to play the queue two playlist on up and down stairs" || got["deviceSerialNumber"] != "K" {
+	if got := said(); got["text"] != "ask maple music to play maple mix on up and down stairs" || got["deviceSerialNumber"] != "K" {
 		t.Errorf("said %v", got)
 	}
 	check(echo.SetVolume(t.Context(), 30))

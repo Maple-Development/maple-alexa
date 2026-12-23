@@ -18,6 +18,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -193,8 +194,8 @@ func newServer(t *testing.T, ffmpeg string) (*Server, *fakePlayer, *fakePlayer) 
 	}
 	s := NewServer("https://pi.example/", secret, store, converter)
 	kitchen, bedroom := &fakePlayer{waiting: time.Now()}, &fakePlayer{waiting: time.Now().Add(-time.Minute)}
-	s.Add("kitchen", "playlist.maple-1", kitchen)
-	s.Add("bedroom", "playlist.maple-2", bedroom)
+	s.Add("kitchen", kitchen)
+	s.Add("bedroom", bedroom)
 	return s, kitchen, bedroom
 }
 
@@ -218,9 +219,6 @@ func TestMusic(t *testing.T) {
 		payload := `{"selectionCriteria":{"attributes":[{"type":"PLAYLIST","entityId":"` + id + `"},{"type":"MEDIA_TYPE","value":"PLAYLIST"}]}}`
 		return ask(t, s, "Alexa.Media.Search", "GetPlayableContent", payload).Payload.Content.ID
 	}
-	if got := find("playlist.maple-2"); got != "maple.bedroom" {
-		t.Errorf("found %q", got)
-	}
 	for _, id := range []string{AnyPlaylist, ""} {
 		if got := find(id); got != "maple.kitchen" {
 			t.Errorf("%q found %q instead of the last used", id, got)
@@ -229,10 +227,22 @@ func TestMusic(t *testing.T) {
 	if got := find("artist.someone-else"); got != "" {
 		t.Errorf("someone else's music found %q", got)
 	}
-	for words, want := range map[string]string{"My Queue": "maple.kitchen", "Thriller": ""} {
+	for words, want := range map[string]string{"Maple Mix": "maple.kitchen", "Thriller": ""} {
 		payload := `{"selectionCriteria":{"attributes":[{"type":"PLAYLIST","value":"` + words + `"},{"type":"MEDIA_TYPE","value":"PLAYLIST"}]}}`
 		if got := ask(t, s, "Alexa.Media.Search", "GetPlayableContent", payload).Payload.Content.ID; got != want {
 			t.Errorf("%q found %q", words, got)
+		}
+	}
+	mine := func() string {
+		payload := `{"selectionCriteria":{"attributes":[{"type":"LIBRARY","value":"MY_MUSIC"},{"type":"MEDIA_TYPE","value":"TRACK"}]}}`
+		return ask(t, s, "Alexa.Media.Search", "GetPlayableContent", payload).Payload.Content.ID
+	}
+	s.Expect("gone")
+	s.Expect("bedroom")
+	s.Expect("kitchen")
+	for _, want := range []string{"maple.bedroom", "maple.kitchen", "maple.kitchen"} {
+		if got := mine(); got != want {
+			t.Errorf("my music found %q, wanted %q", got, want)
 		}
 	}
 	kitchen.empty = true
@@ -426,7 +436,7 @@ func TestBrokenSongs(t *testing.T) {
 func TestNoticesWhenAlexaNeverStarts(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := NewServer("https://pi.example", Secret{Path: "x", Key: make([]byte, 32)}, nil, nil)
-		s.Add("kitchen", "playlist.maple-1", &fakePlayer{waiting: time.Now()})
+		s.Add("kitchen", &fakePlayer{waiting: time.Now()})
 		check := func(when string, want int) {
 			t.Helper()
 			if _, misses := s.Activity(); misses != want {
@@ -448,4 +458,34 @@ func TestNoticesWhenAlexaNeverStarts(t *testing.T) {
 		s.Renewed()
 		check("refreshed", 0)
 	})
+}
+
+func TestTheEndIsReadyBeforeTheSong(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "song.mp3")
+	if err := os.WriteFile(path, []byte("start"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	job := &conversion{path: path, size: 100 * frameSize, known: true, written: 5, grew: make(chan struct{})}
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	stream := &growing{ctx: ctx, job: job, file: file}
+	defer stream.Close()
+	if _, err := stream.Seek(-128, io.SeekEnd); err != nil {
+		t.Fatal(err)
+	}
+	if end, err := io.ReadAll(stream); err != nil || !bytes.Equal(end, make([]byte, 128)) {
+		t.Errorf("the end gave %d bytes, %v", len(end), err)
+	}
+	_, _ = stream.Seek(0, io.SeekStart)
+	start := make([]byte, 5)
+	if _, err := io.ReadFull(stream, start); err != nil || string(start) != "start" {
+		t.Errorf("the start gave %q, %v", start, err)
+	}
+	if _, err := stream.Read(make([]byte, 10)); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("the middle didn't wait: %v", err)
+	}
 }

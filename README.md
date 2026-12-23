@@ -21,7 +21,7 @@ Use the Amazon account your Echos are on for both steps.
 go run . -public https://my-pc.my-tailnet.ts.net setup
 ```
 
-This walks you through letting the app make a private Alexa skill for you. Alexa then learns what your queue is called, which takes about 15 to 30 minutes. That only happens once, and new songs and playlists never need it. If it stops early, run it again and it carries on.
+This walks you through letting the app make a private Alexa skill for you. Alexa then learns the name of your playlist, Maple Mix, which takes about 15 to 30 minutes. That only happens once, and new songs and playlists never need it. If it stops early, run it again and it carries on.
 
 To call the skill something else, add `-skill "my name"` before `setup`.
 
@@ -43,18 +43,18 @@ MAPLE_CLIENT_ID=your-client-id go run . -public https://my-pc.my-tailnet.ts.net
 
 The first time, it shows a link to allow the app in Maple. To use only your own account, set `MAPLE_TOKEN` to a personal token instead.
 
-Your Echos then show up in Maple.
+Your Echos then show up in Maple. If you share the account, use `-echos "Living Room, Kitchen"` to only include some of them.
 
 ## Talking to Alexa
 
 Start with something queued in Maple, then talk to her like you would with any music service:
 
-| Say "Alexa…"                                        | What happens                          |
-| --------------------------------------------------- | ------------------------------------- |
-| play my queue on Maple Music, play music on Maple Music | Plays the queue you last used in Maple |
-| next, previous, pause, resume, stop                 | Controls the song                     |
-| shuffle, turn off shuffle, repeat this song         | Changes how the queue plays           |
-| volume 5, turn it up                                | Changes the volume                    |
+| Say "Alexa…"                        | What happens                           |
+| ----------------------------------- | -------------------------------------- |
+| play Maple Mix on Maple Music       | Plays the queue you last used in Maple |
+| next, previous, pause, resume, stop | Controls the song                      |
+| shuffle, turn off shuffle, repeat this song | Changes how the queue plays    |
+| volume 5, turn it up                | Changes the volume                     |
 
 Maple keeps up with all of these. You can't ask for a song, artist or playlist by name, because Maple keeps your library on your own devices.
 
@@ -67,7 +67,8 @@ Everything is saved in the `data` folder. It includes logins that can control yo
 | Option    | What it does                               | Default                   |
 | --------- | ------------------------------------------ | ------------------------- |
 | `-public` | The https address Alexa can reach this at  |                           |
-| `-names`  | Names of the speakers, separated by commas | `Echo`                    |
+| `-echos`  | The only Echos to use, separated by commas | All of them               |
+| `-names`  | Speaker names, if you skipped step 2       | `Echo`                    |
 | `-skill`  | What you call the skill, used by `setup`   | `maple music`             |
 | `-limit`  | How many MB of songs to keep               | `5000`                    |
 | `-listen` | Address to listen on                       | `127.0.0.1:3100`          |

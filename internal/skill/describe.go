@@ -2,27 +2,13 @@ package skill
 
 import (
 	"encoding/json"
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/Cattn/maple-alexa/internal/alexa"
 )
 
-const (
-	Speakers = 20
-)
-
-var numbers = []string{
-	"one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
-	"eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
-}
-
 type object = map[string]any
-
-func Playlist(number int) (id, phrase string) {
-	return fmt.Sprintf("%s-%d", alexa.AnyPlaylist, number), "queue " + numbers[number-1]
-}
 
 func manifest(alias, public, endpoint string) object {
 	name := title(alias)
@@ -40,14 +26,14 @@ func manifest(alias, public, endpoint string) object {
 				"name":           name,
 				"summary":        "Plays your own music from Maple.",
 				"description":    "Plays your own music from Maple on your Echo devices.",
-				"examplePhrases": []string{"Alexa, play my queue on " + alias, "Alexa, play music on " + alias},
+				"examplePhrases": []string{"Alexa, play Maple Mix on " + alias, "Alexa, play music on " + alias},
 				"keywords":       []string{"music"},
 				"smallIconUri":   public + "/icon-small.png",
 				"largeIconUri":   public + "/icon.png",
 			}},
 			"isAvailableWorldwide":  false,
 			"distributionCountries": []string{"US"},
-			"distributionMode":      "PRIVATE",
+			"distributionMode":      "PUBLIC",
 			"category":              "STREAMING_SERVICE",
 			"testingInstructions":   "A private skill for one household.",
 		},
@@ -102,14 +88,10 @@ func catalog(now time.Time) ([]byte, error) {
 			"locales":         []object{locale},
 		}
 	}
-	entities := []object{entity(alexa.AnyPlaylist, alexa.QueueNames...)}
-	for number := 1; number <= Speakers; number++ {
-		entities = append(entities, entity(Playlist(number)))
-	}
 	return json.Marshal(object{
 		"type":     playlistType,
 		"version":  json.RawMessage("2.0"),
 		"locales":  []object{locale},
-		"entities": entities,
+		"entities": []object{entity(alexa.AnyPlaylist, alexa.QueueNames...)},
 	})
 }

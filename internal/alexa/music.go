@@ -22,7 +22,7 @@ type object = map[string]any
 
 const AnyPlaylist = "playlist.maple"
 
-var QueueNames = []string{"my queue", "my maple queue", "my music", "my songs"}
+var QueueNames = []string{"maple mix", "my maple mix"}
 
 type Player interface {
 	Waiting() (time.Time, bool)
@@ -177,23 +177,20 @@ func (s *Server) handle(body []byte) object {
 }
 
 func (s *Server) search(given directive) object {
-	s.mu.RLock()
-	device, other := "", ""
+	other := ""
 	for _, attribute := range given.Payload.SelectionCriteria.Attributes {
-		if attribute.Type == "MEDIA_TYPE" || attribute.EntityID == "" && attribute.Value == "" {
+		if attribute.Type == "MEDIA_TYPE" || attribute.Type == "LIBRARY" || attribute.EntityID == "" && attribute.Value == "" {
 			continue
 		}
-		if id, ok := s.playlists[attribute.EntityID]; ok {
-			device = id
-		} else if attribute.EntityID != AnyPlaylist && !slices.Contains(QueueNames, strings.ToLower(attribute.Value)) {
-			other = attribute.Type
+		if attribute.EntityID != AnyPlaylist && !slices.Contains(QueueNames, strings.ToLower(attribute.Value)) {
+			other = strings.TrimSpace(attribute.Type + " " + attribute.EntityID + " " + attribute.Value)
 		}
 	}
-	s.mu.RUnlock()
-	if device == "" && other != "" {
-		slog.Info("Alexa asked for something Maple can't look up", "type", other)
+	if other != "" {
+		slog.Info("Alexa asked for something Maple can't look up", "wanted", other)
 		return refuse("CONTENT_NOT_FOUND", "Only the Maple queue can be asked for by name.")
 	}
+	device := s.expecting()
 	if device == "" {
 		device = s.latest()
 	}
@@ -202,8 +199,27 @@ func (s *Server) search(given directive) object {
 	}
 	return message("Alexa.Media.Search", "GetPlayableContent.Response", "1.0", object{"content": object{
 		"id":       contentPrefix + device,
-		"metadata": object{"type": "PLAYLIST", "name": label("your Maple queue"), "art": s.art()},
+		"metadata": object{"type": "PLAYLIST", "name": label("your Maple Mix"), "art": s.art()},
 	}})
+}
+
+func (s *Server) Expect(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.expected = append(s.expected, expectation{id, time.Now()})
+}
+
+func (s *Server) expecting() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for len(s.expected) > 0 {
+		next := s.expected[0]
+		s.expected = s.expected[1:]
+		if time.Since(next.at) < expectFor && s.players[next.id] != nil {
+			return next.id
+		}
+	}
+	return ""
 }
 
 func (s *Server) latest() string {

@@ -13,7 +13,6 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"maps"
 	"net/http"
 	"os"
 	"strconv"
@@ -32,6 +31,7 @@ const (
 	arriveAfter = 25 * time.Second
 	lookEvery   = 200 * time.Millisecond
 	startWithin = time.Minute
+	expectFor   = 15 * time.Second
 )
 
 //go:embed icon.png
@@ -62,6 +62,11 @@ func LoadSecret(file string) (Secret, error) {
 	return secret, maple.WriteFile(file, data)
 }
 
+type expectation struct {
+	id string
+	at time.Time
+}
+
 type Server struct {
 	public    string
 	secret    Secret
@@ -69,12 +74,12 @@ type Server struct {
 	converter *Converter
 	verifier  *verifier
 
-	mu        sync.RWMutex
-	asked     time.Time
-	found     bool
-	misses    int
-	players   map[string]Player
-	playlists map[string]string
+	mu       sync.RWMutex
+	asked    time.Time
+	found    bool
+	misses   int
+	expected []expectation
+	players  map[string]Player
 }
 
 func NewServer(public string, secret Secret, store *songs.Store, converter *Converter) *Server {
@@ -84,23 +89,20 @@ func NewServer(public string, secret Secret, store *songs.Store, converter *Conv
 		store:     store,
 		converter: converter,
 		players:   map[string]Player{},
-		playlists: map[string]string{},
 		verifier:  &verifier{},
 	}
 }
 
-func (s *Server) Add(id, playlist string, speaker Player) {
+func (s *Server) Add(id string, speaker Player) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.players[id] = speaker
-	s.playlists[playlist] = id
 }
 
 func (s *Server) Remove(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.players, id)
-	maps.DeleteFunc(s.playlists, func(_, device string) bool { return device == id })
 }
 
 func (s *Server) player(id string) Player {
