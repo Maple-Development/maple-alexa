@@ -4,7 +4,25 @@ Maple Connect client for Alexa
 
 It isn't finished yet. Your Echos show up in Connect, and you can play, pause, skip and change the volume from Maple or by voice.
 
-## Setting it up
+## On a Raspberry Pi
+
+Any Pi with a 64-bit or 32-bit Raspberry Pi OS or DietPi works, even a Zero 2 W. Set up [Tailscale](https://tailscale.com/download) on it first, or have another https address that reaches port 3100.
+
+```sh
+curl -fsSL https://github.com/Maple-Development/maple-alexa/releases/latest/download/install.sh -o install.sh
+sudo sh install.sh
+```
+
+It asks for a [personal token](https://play.maple.music/developers) with `connect:device`, `transfer:receive` and `transfer:automatic`, then walks you through making your skill and finding your Echos. After that, it starts by itself whenever the Pi does.
+
+- **Update:** run the same two commands again
+- **See what it's doing:** `maple-alexa logs`
+- **Do a step again:** `maple-alexa setup` or `maple-alexa amazon`
+- **Remove it:** `sudo sh install.sh remove`
+
+With Tailscale, it uses Funnel to put this app on the internet so Alexa can reach it. Only requests signed by Amazon and private song links are answered.
+
+## By hand
 
 You need:
 
@@ -56,7 +74,9 @@ Start with something queued in Maple, then talk to her like you would with any m
 | shuffle, turn off shuffle, repeat this song | Changes how the queue plays    |
 | volume 5, turn it up                | Changes the volume                     |
 
-Maple keeps up with all of these. You can't ask for a song, artist or playlist by name, because Maple keeps your library on your own devices.
+Maple keeps up with all of these. You can't ask for a song, artist or playlist by name yet.
+
+You can also open an Echo in Maple to browse and play the songs saved on the Pi, even when no other device with your music is open.
 
 ### Your data
 
@@ -77,14 +97,6 @@ Everything is saved in the `data` folder. It includes logins that can control yo
 | `-api`    | Address of Maple's API                     | `https://api.maple.music` |
 
 When the limit is reached, it removes the songs you haven't played for longest. Songs coming up soon are never removed for later ones.
-
-## For a Raspberry Pi
-
-```sh
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" .
-```
-
-Copy `maple-alexa` to the Pi and run it. It needs ffmpeg there too.
 
 ## Testing
 
