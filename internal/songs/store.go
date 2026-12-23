@@ -106,6 +106,16 @@ func (s *Store) Get(id string) (Song, bool) {
 	return *song, true
 }
 
+func (s *Store) List() []Song {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := make([]Song, 0, len(s.songs))
+	for _, song := range s.songs {
+		list = append(list, *song)
+	}
+	return list
+}
+
 func (s *Store) Count() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()

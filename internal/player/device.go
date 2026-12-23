@@ -24,7 +24,12 @@ const (
 	endGrace     = 8 * time.Second
 )
 
-var commands = []string{"seek", "volume", "shuffle", "loop", "playIndex", "continue", "enqueue"}
+var commands = []string{"seek", "volume", "shuffle", "loop", "playIndex", "playCollection", "continue", "enqueue"}
+
+type shown struct {
+	id      string
+	picture string
+}
 
 type Device struct {
 	ID      string
@@ -34,6 +39,8 @@ type Device struct {
 	Store   *songs.Store
 	Speaker Speaker
 	Prepare func(song songs.Song, path string)
+	Artwork Artwork
+	Memory  string
 
 	mu       sync.Mutex
 	queue    queue
@@ -50,6 +57,8 @@ type Device struct {
 	quiet    time.Time
 	position time.Duration
 	since    time.Time
+	shown    shown
+	kept     []byte
 	loud     loudness
 	missing  map[string]bool
 
@@ -64,11 +73,13 @@ func (d *Device) Init() {
 	d.queue, d.missing = newQueue(), map[string]bool{}
 	d.loud.level, d.volume = 50, make(chan struct{}, 1)
 	d.control, d.fetch, d.report = make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
+	d.recall()
 }
 
 func (d *Device) Run(ctx context.Context) error {
 	d.Client.OnConnect(d.register)
 	d.Client.On("connect:command", d.command(ctx))
+	d.Client.On("connect:query", d.query(ctx))
 	d.Client.On("peer:incoming", d.incoming(ctx))
 	d.Client.On("peer:ended", d.ended)
 	var workers sync.WaitGroup
@@ -99,7 +110,7 @@ func (d *Device) register(ctx context.Context) {
 		ID:           d.ID,
 		Name:         d.Name,
 		TrackCount:   d.Store.Count(),
-		Capabilities: maple.Capabilities{Control: true, Receive: true, Commands: commands},
+		Capabilities: maple.Capabilities{Control: true, Receive: true, Library: true, Commands: commands},
 		Protocol:     1,
 	}, &reply)
 	if err != nil || !reply.OK {
@@ -134,7 +145,10 @@ func (d *Device) state() maple.State {
 		Queue:   []maple.Track{},
 	}
 	if track := d.queue.current(); track != nil {
-		state.Track, state.Duration = &track.Track, track.Duration
+		state.Track, state.Duration = &maple.Playing{Track: track.Track}, track.Duration
+		if d.shown.id == track.ID {
+			state.Track.Artwork = d.shown.picture
+		}
 		state.Position = min(d.now().Seconds(), max(track.Duration, 0))
 		upcoming := d.queue.upcoming()
 		state.Queue = append(state.Queue, upcoming[:min(len(upcoming), maxQueue)]...)
@@ -249,6 +263,8 @@ func (d *Device) apply(command maple.Command) maple.Reply {
 		d.queue.index += command.Index + 1
 		d.moveTo(0)
 		d.want = true
+	case "playCollection":
+		return d.playCollection(command)
 	case "continue":
 		if command.Snapshot == nil {
 			return maple.Reply{Error: "That queue isn't valid."}

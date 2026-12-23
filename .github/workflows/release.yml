@@ -1,0 +1,33 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: go vet ./... && go test ./...
+      - name: Build
+        env:
+          CGO_ENABLED: 0
+          GOOS: linux
+          GOARM: 6
+        run: |
+          mkdir dist
+          for arch in arm64 arm amd64; do
+            GOARCH=$arch go build -trimpath -ldflags="-s -w" -o "dist/maple-alexa-linux-$arch" .
+          done
+          cd dist && sha256sum maple-alexa-linux-* > checksums.txt
+      - run: gh release create "$GITHUB_REF_NAME" dist/* install.sh --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

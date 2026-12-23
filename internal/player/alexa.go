@@ -237,6 +237,8 @@ func (d *Device) reporting(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-d.report:
+			d.remember()
+			d.currentArtwork(ctx)
 			d.sendState(ctx)
 		}
 	}

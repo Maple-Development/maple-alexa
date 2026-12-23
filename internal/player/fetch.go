@@ -287,6 +287,9 @@ func (d *Device) receive(ctx context.Context, offer maple.Offer) error {
 	d.tell(telling, "peer:finish", map[string]any{"transferId": offer.ID, "outcome": outcome})
 	if err == nil {
 		slog.Info("saved a song", "device", d.Name, "title", song.Title)
+		if d.Artwork != nil {
+			d.Artwork.Arrived()
+		}
 	}
 	return err
 }

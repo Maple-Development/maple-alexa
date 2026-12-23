@@ -34,7 +34,7 @@ func TestKeepsTheSkillFresh(t *testing.T) {
 			Client: &skill.Client{HTTP: &http.Client{Transport: stub}},
 			Wait:   skill.Pause,
 		}
-		server := alexa.NewServer("https://pi.example", alexa.Secret{Path: "x", Key: make([]byte, 32)}, nil, nil)
+		server := alexa.NewServer("https://pi.example", alexa.Secret{Path: "x", Key: make([]byte, 32)}, nil, nil, nil)
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
 		go func() { keep(ctx, setup, server); close(done) }()

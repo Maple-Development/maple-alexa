@@ -22,6 +22,7 @@ import (
 
 	"github.com/Maple-Development/maple-alexa/internal/alexa"
 	"github.com/Maple-Development/maple-alexa/internal/amazon"
+	"github.com/Maple-Development/maple-alexa/internal/covers"
 	"github.com/Maple-Development/maple-alexa/internal/maple"
 	"github.com/Maple-Development/maple-alexa/internal/socketio"
 	"github.com/Maple-Development/maple-alexa/internal/songs"
@@ -77,6 +78,10 @@ func run() error {
 	if err := converter.Open(); err != nil {
 		return err
 	}
+	pictures := &covers.Covers{FFmpeg: *ffmpeg, Folder: filepath.Join(*data, "covers"), Store: store}
+	if err := pictures.Open(); err != nil {
+		return err
+	}
 	client, err := loadAmazon(*data)
 	if err != nil {
 		return err
@@ -90,7 +95,8 @@ func run() error {
 		tokens:    tokens,
 		store:     store,
 		converter: converter,
-		skill:     alexa.NewServer(*public, secret, store, converter),
+		covers:    pictures,
+		skill:     alexa.NewServer(*public, secret, store, converter, pictures),
 		file:      filepath.Join(*data, "speakers.json"),
 		client:    client,
 		alias:     *alias,
@@ -99,7 +105,11 @@ func run() error {
 	}
 	if keeper != nil {
 		home.alias = keeper.State.Alias
-		keeper.State.Public, keeper.Endpoint = strings.TrimRight(*public, "/"), home.skill.Endpoint()
+		address := strings.TrimRight(*public, "/")
+		if keeper.State.Public != address {
+			keeper.State.Renewed = time.Time{}
+		}
+		keeper.State.Public, keeper.Endpoint = address, home.skill.Endpoint()
 	} else {
 		slog.Warn("Alexa doesn't know about Maple yet, so run setup first")
 	}
@@ -124,6 +134,7 @@ func serve(ctx context.Context, address string, home *house, names []string) err
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
 	slog.Info("ready for Alexa", "endpoint", home.skill.Endpoint(), "listening", address)
+	home.workers.Go(func() { home.covers.Run(ctx) })
 	if home.keeper != nil {
 		home.workers.Go(func() { keep(ctx, home.keeper, home.skill) })
 	}

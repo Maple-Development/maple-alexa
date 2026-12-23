@@ -192,7 +192,7 @@ func newServer(t *testing.T, ffmpeg string) (*Server, *fakePlayer, *fakePlayer) 
 			t.Fatal(err)
 		}
 	}
-	s := NewServer("https://pi.example/", secret, store, converter)
+	s := NewServer("https://pi.example/", secret, store, converter, nil)
 	kitchen, bedroom := &fakePlayer{waiting: time.Now()}, &fakePlayer{waiting: time.Now().Add(-time.Minute)}
 	s.Add("kitchen", kitchen)
 	s.Add("bedroom", bedroom)
@@ -435,7 +435,7 @@ func TestBrokenSongs(t *testing.T) {
 
 func TestNoticesWhenAlexaNeverStarts(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		s := NewServer("https://pi.example", Secret{Path: "x", Key: make([]byte, 32)}, nil, nil)
+		s := NewServer("https://pi.example", Secret{Path: "x", Key: make([]byte, 32)}, nil, nil, nil)
 		s.Add("kitchen", &fakePlayer{waiting: time.Now()})
 		check := func(when string, want int) {
 			t.Helper()
