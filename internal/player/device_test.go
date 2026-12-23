@@ -8,31 +8,55 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/Cattn/maple-alexa/internal/maple"
-	"github.com/Cattn/maple-alexa/internal/socketio"
-	"github.com/Cattn/maple-alexa/internal/songs"
+	"github.com/Maple-Development/maple-alexa/internal/maple"
+	"github.com/Maple-Development/maple-alexa/internal/socketio"
+	"github.com/Maple-Development/maple-alexa/internal/songs"
 )
 
 type fakeSpeaker struct {
-	log      []string
-	finished func(id string)
+	log    []string
+	echo   *Device
+	refuse map[string]error
+	deaf   bool
+	key    string
 }
 
-func (s *fakeSpeaker) OnFinished(handler func(id string)) { s.finished = handler }
+func (s *fakeSpeaker) say(what string) error {
+	s.log = append(s.log, what)
+	return s.refuse[what]
+}
 
-func (s *fakeSpeaker) Play(_ context.Context, song songs.Song, _ string, at time.Duration) error {
-	s.log = append(s.log, fmt.Sprintf("play %s at %.0f", song.Title, at.Seconds()))
+func (s *fakeSpeaker) hear(item Item, ok bool) {
+	if !ok {
+		s.log = append(s.log, "nothing left")
+		return
+	}
+	s.log = append(s.log, fmt.Sprintf("play %s at %.0f", item.Track.Title, item.Offset.Seconds()))
+	s.key = item.Key
+	s.echo.Fetched(item.Key)
+}
+
+func (s *fakeSpeaker) Start(context.Context) error {
+	if err := s.say("start"); err != nil || s.deaf {
+		return err
+	}
+	s.hear(s.echo.Begin())
 	return nil
 }
 
-func (s *fakeSpeaker) Pause(context.Context) error {
-	s.log = append(s.log, "pause")
+func (s *fakeSpeaker) Skip(context.Context) error {
+	if err := s.say("skip"); err != nil || s.deaf {
+		return err
+	}
+	s.hear(s.echo.Following(s.key))
 	return nil
 }
+
+func (s *fakeSpeaker) Pause(context.Context) error  { return s.say("pause") }
+func (s *fakeSpeaker) Resume(context.Context) error { return s.say("resume") }
 
 func (s *fakeSpeaker) SetVolume(_ context.Context, volume int) error {
-	s.log = append(s.log, fmt.Sprint("volume ", volume))
-	return nil
+	return s.say(fmt.Sprint("volume ", volume))
 }
 
 type rig struct {
@@ -62,12 +86,13 @@ func newRig(t *testing.T, folder string) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	speaker := &fakeSpeaker{}
-	d := &Device{Name: "Echo", Client: client, Store: store, Speaker: speaker, queue: newQueue(), volume: 50, missing: map[string]bool{}}
-	d.control, d.fetch = make(chan struct{}, 1), make(chan struct{}, 1)
-	speaker.OnFinished(d.finished)
+	speaker := &fakeSpeaker{refuse: map[string]error{}}
+	d := &Device{Name: "Echo", Client: client, Store: store, Speaker: speaker}
+	speaker.echo = d
+	d.Init()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
+	go d.sendVolume(ctx)
 	go func() { d.drive(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); <-done })
 	return &rig{d, t, speaker}
@@ -95,7 +120,7 @@ func (r *rig) do(command maple.Command, expected string) {
 	if !reply.OK {
 		r.speaker.log = append(r.speaker.log, "refused")
 	}
-	r.changed(context.Background())
+	r.changed()
 	synctest.Wait()
 	r.expect(command.Type, expected)
 }
@@ -126,76 +151,170 @@ func continuing(current, after string, position float64, playing bool) maple.Com
 
 func do(kind string) maple.Command { return maple.Command{Type: kind} }
 
-func TestPlaysAndControls(t *testing.T) {
+func run(t *testing.T, saved string, test func(r *rig)) {
 	folder := t.TempDir()
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t, folder)
-		r.save("a b c")
-		r.do(continuing("a", "b c", 30, true), "play a at 30")
+		r.save(saved)
+		test(r)
+	})
+}
+
+func (r *rig) wait(length time.Duration, expected string) {
+	r.t.Helper()
+	time.Sleep(length)
+	synctest.Wait()
+	r.expect(fmt.Sprint("after ", length), expected)
+}
+
+func (r *rig) voice(what string, hear func(string) (Item, bool), expected string) {
+	r.t.Helper()
+	r.speaker.hear(hear(r.speaker.key))
+	synctest.Wait()
+	r.expect(what, expected)
+}
+
+func TestPlaysAndControls(t *testing.T) {
+	run(t, "a b c", func(r *rig) {
+		r.do(continuing("a", "b c", 30, true), "start, play a at 30")
 		time.Sleep(10 * time.Second)
 		r.shows("a", true, 40)
 		r.do(do("toggle"), "pause")
 		time.Sleep(time.Minute)
 		r.shows("a", false, 40)
 		r.do(do("pause"), "")
-		r.do(do("play"), "play a at 40")
+		r.do(do("play"), "resume")
+		r.shows("a", true, 40)
 		r.do(do("play"), "")
-		r.do(maple.Command{Type: "seek", Position: 12}, "play a at 12")
+		r.do(maple.Command{Type: "seek", Position: 12}, "skip, play a at 12")
 		r.do(maple.Command{Type: "volume", Volume: 20.4}, "volume 20")
-		r.do(do("next"), "play b at 0")
+		r.do(do("next"), "skip, play b at 0")
 		time.Sleep(5 * time.Second)
-		r.do(do("previous"), "play b at 0")
-		r.do(do("previous"), "play a at 0")
-		r.do(maple.Command{Type: "playIndex", Index: 1}, "play c at 0")
+		r.do(do("previous"), "skip, play b at 0")
+		r.do(do("previous"), "skip, play a at 0")
+		r.do(maple.Command{Type: "playIndex", Index: 1}, "skip, play c at 0")
 		r.do(maple.Command{Type: "playIndex", Index: 5}, "refused")
 		r.do(do("dance"), "refused")
 		r.do(do("next"), "pause")
 		r.shows("c", false, 0)
+		r.do(continuing("b", "", 0, true), "skip, play b at 0")
 	})
 }
 
-func TestMovesOnWhenASongFinishes(t *testing.T) {
-	folder := t.TempDir()
-	synctest.Test(t, func(t *testing.T) {
-		r := newRig(t, folder)
-		r.save("a b")
-		r.do(continuing("a", "b", 0, true), "play a at 0")
-		finish := func(name, expected string) {
-			t.Helper()
-			r.speaker.finished(song(name).ID)
-			synctest.Wait()
-			r.expect("finished "+name, expected)
-		}
-		finish("b", "")
-		finish("a", "play b at 0")
-		finish("a", "")
-		r.do(maple.Command{Type: "loop", Mode: "one"}, "")
-		finish("b", "play b at 0")
-		r.do(maple.Command{Type: "loop", Mode: "all"}, "")
-		finish("b", "play a at 0")
-		r.do(maple.Command{Type: "loop", Mode: "off"}, "")
-		finish("a", "play b at 0")
-		finish("b", "pause")
+func TestMovesOnWhenASongEnds(t *testing.T) {
+	run(t, "a b", func(r *rig) {
+		r.do(continuing("a", "b", 0, true), "start, play a at 0")
+		time.Sleep(95 * time.Second)
+		r.voice("next is loaded early", r.Following, "play b at 0")
+		r.shows("a", true, 95)
+		r.wait(5*time.Second, "")
+		r.shows("b", true, 0)
+		time.Sleep(95 * time.Second)
+		r.voice("nothing is left", r.Following, "nothing left")
+		r.wait(20*time.Second, "")
 		r.shows("b", false, 0)
+		r.do(do("play"), "start, play b at 0")
+		r.do(maple.Command{Type: "loop", Mode: "one"}, "")
+		time.Sleep(95 * time.Second)
+		r.voice("the same song repeats", r.Following, "play b at 0")
+		r.wait(6*time.Second, "")
+		r.shows("b", true, 1)
+		r.do(maple.Command{Type: "loop", Mode: "all"}, "")
+		time.Sleep(95 * time.Second)
+		r.voice("the queue repeats", r.Following, "play a at 0")
+		r.wait(6*time.Second, "")
+		r.shows("a", true, 2)
+	})
+}
+
+func TestFollowsTheVoice(t *testing.T) {
+	run(t, "a b c", func(r *rig) {
+		r.do(continuing("a", "b c", 0, false), "")
+		r.speaker.hear(r.Begin())
+		synctest.Wait()
+		r.expect("asked for by voice", "play a at 0")
+		r.shows("a", true, 0)
+		time.Sleep(10 * time.Second)
+		r.voice("next", r.Following, "play b at 0")
+		r.shows("b", true, 0)
+		r.voice("previous", r.Preceding, "play a at 0")
+		r.shows("a", true, 0)
+		r.voice("previous at the start", r.Preceding, "nothing left")
+		r.voice("jump", func(string) (Item, bool) { return r.Jump(r.View()[2].Key) }, "play c at 0")
+		r.shows("c", true, 0)
+		r.voice("next at the end", r.Following, "nothing left")
+		r.shows("c", false, 0)
+	})
+}
+
+func TestAnswersWithWhatMapleWantsNow(t *testing.T) {
+	run(t, "a b c d", func(r *rig) {
+		r.do(continuing("a", "b", 0, true), "start, play a at 0")
+		time.Sleep(90 * time.Second)
+		r.voice("b is loaded early", r.Following, "play b at 0")
+		r.do(maple.Command{Type: "enqueue", Tracks: list("c"), Next: true}, "")
+		r.wait(10*time.Second, "")
+		r.shows("b", true, 0)
+		if state := r.state(); len(state.Queue) != 1 || state.Queue[0].Title != "c" {
+			t.Errorf("lost the added song: %+v", state.Queue)
+		}
+		r.do(maple.Command{Type: "enqueue", Tracks: list("d"), Next: true}, "")
+		r.voice("skips to the newest song", r.Following, "play d at 0")
+	})
+}
+
+func TestTriesAgain(t *testing.T) {
+	run(t, "a b", func(r *rig) {
+		r.do(continuing("a", "b", 0, true), "start, play a at 0")
+		r.speaker.deaf = true
+		r.do(do("next"), "skip")
+		r.speaker.deaf = false
+		r.wait(7*time.Second, "start, play b at 0")
+		r.speaker.deaf = true
+		r.do(do("previous"), "skip")
+		r.wait(30*time.Second, "start")
+		r.shows("a", false, 0)
+		r.speaker.deaf = false
+		r.do(do("play"), "start, play a at 0")
+		r.speaker.refuse["skip"] = context.DeadlineExceeded
+		r.do(do("next"), "skip, start, play b at 0")
+		r.do(do("pause"), "pause")
+		time.Sleep(11 * time.Minute)
+		r.do(do("play"), "start, play b at 0")
+	})
+}
+
+func TestWaitsForAVoice(t *testing.T) {
+	run(t, "a b", func(r *rig) {
+		for _, what := range []string{"start", "skip", "pause", "resume"} {
+			r.speaker.refuse[what] = ErrByVoice
+		}
+		r.do(continuing("a", "b", 20, true), "start")
+		r.wait(time.Hour, "")
+		r.shows("a", false, 20)
+		r.speaker.hear(r.Begin())
+		r.expect("asked for by voice", "play a at 20")
+		r.do(do("pause"), "pause")
+		r.do(do("play"), "resume")
+		r.do(do("next"), "skip, start")
+		r.voice("next", r.Following, "play b at 0")
+		r.shows("b", true, 0)
 	})
 }
 
 func TestWaitsForSongsToArrive(t *testing.T) {
-	folder := t.TempDir()
-	synctest.Test(t, func(t *testing.T) {
-		r := newRig(t, folder)
-		r.save("a")
+	run(t, "a", func(r *rig) {
 		r.do(continuing("b", "c d", 20, true), "")
 		r.shows("b", false, 20)
 		r.save("b")
-		r.expect("b arrived", "play b at 20")
+		r.expect("b arrived", "start, play b at 20")
 		r.save("d")
 		r.expect("d arrived", "")
 		r.do(do("next"), "pause")
 		r.shows("c", false, 0)
 		r.giveUp([]string{song("c").ID})
 		synctest.Wait()
-		r.expect("c is missing", "play d at 0")
+		r.expect("c is missing", "skip, play d at 0")
 		r.do(continuing("e", "f", 0, true), "pause")
 		r.giveUp([]string{song("e").ID, song("f").ID})
 		synctest.Wait()
@@ -205,18 +324,97 @@ func TestWaitsForSongsToArrive(t *testing.T) {
 }
 
 func TestAddsToTheQueue(t *testing.T) {
-	folder := t.TempDir()
-	synctest.Test(t, func(t *testing.T) {
-		r := newRig(t, folder)
-		r.save("a b c")
+	run(t, "a b c", func(r *rig) {
 		r.do(maple.Command{Type: "enqueue"}, "refused")
-		r.do(maple.Command{Type: "enqueue", Tracks: list("a")}, "play a at 0")
+		if _, ok := r.Begin(); ok {
+			t.Error("started an empty queue")
+		}
+		r.do(maple.Command{Type: "enqueue", Tracks: list("a")}, "start, play a at 0")
 		r.do(maple.Command{Type: "enqueue", Tracks: list("b")}, "")
 		r.do(maple.Command{Type: "enqueue", Tracks: list("c"), Next: true}, "")
 		if state := r.state(); len(state.Queue) != 2 || state.Queue[0].Title != "c" {
 			t.Errorf("queue is %+v", state.Queue)
 		}
 		r.do(continuing("b", "", 0, false), "pause")
-		r.do(do("play"), "play b at 0")
+		r.do(do("play"), "skip, play b at 0")
+	})
+}
+
+func TestWatchesTheSpeaker(t *testing.T) {
+	run(t, "a b c", func(r *rig) {
+		see := func(title string, playing bool, at time.Duration, volume int) {
+			t.Helper()
+			r.Observe(State{Playing: playing, Title: title, Position: at * time.Second, Volume: volume})
+			synctest.Wait()
+		}
+		r.do(continuing("a", "b c", 0, true), "start, play a at 0")
+		see("Something else", true, 0, 10)
+		r.shows("a", true, 0)
+		time.Sleep(10 * time.Second)
+		see("A", true, 11, 35)
+		r.shows("a", true, 10)
+		if r.state().Volume != 35 {
+			t.Error("missed the volume")
+		}
+		see("a", true, 4, -1)
+		r.shows("a", true, 4)
+		see("a", false, 5, -1)
+		r.shows("a", false, 5)
+		r.expect("paused by voice", "")
+		r.do(do("play"), "resume")
+		time.Sleep(10 * time.Second)
+		see("a", false, 15, -1)
+		see("a", true, 16, -1)
+		r.shows("a", true, 16)
+		r.expect("resumed by voice", "")
+		time.Sleep(80 * time.Second)
+		r.voice("b is loaded early", r.Following, "play b at 0")
+		see("b", true, 3, -1)
+		r.shows("b", true, 3)
+		time.Sleep(10 * time.Second)
+		see("The news", true, 0, -1)
+		r.shows("b", false, 13)
+		r.expect("another app took over", "")
+		r.do(do("play"), "start, play b at 13")
+	})
+}
+
+func TestNeverDropsTheLastVolume(t *testing.T) {
+	run(t, "a", func(r *rig) {
+		volume := func(level float64) { r.apply(maple.Command{Type: "volume", Volume: level}) }
+		hear := func(level int) {
+			t.Helper()
+			r.Observe(State{Volume: level})
+			synctest.Wait()
+		}
+		for level := 49.0; level >= 20; level-- {
+			volume(level)
+		}
+		synctest.Wait()
+		r.expect("dragged", "volume 20")
+		volume(35)
+		volume(40)
+		hear(50)
+		r.wait(time.Second, "volume 40")
+		if r.state().Volume != 40 {
+			t.Errorf("went back to %d", r.state().Volume)
+		}
+		hear(20)
+		r.shows("", false, 0)
+		time.Sleep(6 * time.Second)
+		hear(50)
+		r.expect("it never arrived", "volume 40")
+		time.Sleep(6 * time.Second)
+		hear(40)
+		hear(65)
+		if r.state().Volume != 65 {
+			t.Errorf("missed a change by voice: %d", r.state().Volume)
+		}
+		r.expect("changed by voice", "")
+		r.speaker.refuse["volume 10"] = context.DeadlineExceeded
+		volume(10)
+		r.wait(2*time.Second, "volume 10, volume 10")
+		delete(r.speaker.refuse, "volume 10")
+		r.wait(time.Minute, "volume 10")
 	})
 }

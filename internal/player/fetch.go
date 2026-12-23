@@ -9,10 +9,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Cattn/maple-alexa/internal/maple"
-	"github.com/Cattn/maple-alexa/internal/peerjs"
-	"github.com/Cattn/maple-alexa/internal/socketio"
-	"github.com/Cattn/maple-alexa/internal/songs"
+	"github.com/Maple-Development/maple-alexa/internal/maple"
+	"github.com/Maple-Development/maple-alexa/internal/peerjs"
+	"github.com/Maple-Development/maple-alexa/internal/socketio"
+	"github.com/Maple-Development/maple-alexa/internal/songs"
 )
 
 const (

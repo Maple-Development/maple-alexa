@@ -1,4 +1,4 @@
-module github.com/Cattn/maple-alexa
+module github.com/Maple-Development/maple-alexa
 
 go 1.27.5
 
