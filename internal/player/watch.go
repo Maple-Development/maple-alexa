@@ -20,16 +20,18 @@ func (d *Device) watch(ctx context.Context) {
 	}
 	ticker := time.NewTicker(watchEvery)
 	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
+	for first := true; ; first = false {
 		d.mu.Lock()
-		live := d.live
+		live := d.live || d.loud.unsure
 		d.mu.Unlock()
-		if !live {
+		if !first {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+		if !live && !first {
 			continue
 		}
 		asking, cancel := context.WithTimeout(ctx, speakTimeout)
@@ -50,13 +52,15 @@ func same(a, b string) bool {
 func (d *Device) Observe(state State) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	changed := d.hearVolume(state.Volume)
+	defer func() {
+		if changed {
+			d.updated()
+		}
+	}()
 	current := d.queue.current()
 	if !d.live || current == nil || d.synced != d.turn || time.Since(d.settled) < settleFor {
 		return
-	}
-	changed := false
-	if state.Volume >= 0 && state.Volume != d.volume && d.volume == d.heard {
-		d.volume, d.heard, changed = state.Volume, state.Volume, true
 	}
 	next := d.queue.find(d.upNext)
 	switch {
@@ -71,9 +75,6 @@ func (d *Device) Observe(state State) {
 		d.pause()
 		d.live, d.sounding = false, false
 		changed = true
-	}
-	if changed {
-		d.updated()
 	}
 }
 

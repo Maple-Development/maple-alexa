@@ -2,7 +2,7 @@
 
 Maple Connect client for Alexa
 
-It isn't finished yet. Your Echos show up in Connect, and you can play, pause, skip and change the volume from Maple or by voice. It hasn't been tried on a real Echo yet.
+It isn't finished yet. Your Echos show up in Connect, and you can play, pause, skip and change the volume from Maple or by voice.
 
 ## Setting it up
 

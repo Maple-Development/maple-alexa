@@ -22,6 +22,7 @@ type pretend struct {
 	expired  bool
 	revoked  bool
 	sessions int
+	idle     bool
 }
 
 func (p *pretend) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -69,6 +70,10 @@ func (p *pretend) RoundTrip(r *http.Request) (*http.Response, error) {
 				{"accountName":"Phone","serialNumber":"P","online":true,"capabilities":["AUDIO_PLAYER"]},
 				{"accountName":"Up & Down (stairs)","serialNumber":"G","online":true,"capabilities":["MUSIC_SKILL"],"clusterMembers":["B","K"]},
 				{"accountName":"Asleep","serialNumber":"A","online":true,"capabilities":["MUSIC_SKILL"],"clusterMembers":["B"]}]}`)
+		case "/api/np/command":
+			if p.idle {
+				w.WriteHeader(400)
+			}
 		case "/api/np/player":
 			fmt.Fprint(w, `{"playerInfo":{"state":"PLAYING","infoText":{"title":"Night Drive"},"progress":{"mediaLength":226,"mediaProgress":21},"volume":{"volume":40,"muted":false}}}`)
 		}
@@ -164,9 +169,15 @@ func TestControlsAnEcho(t *testing.T) {
 		t.Errorf("said %v", got)
 	}
 	check(echo.SetVolume(t.Context(), 30))
-	if got := said(); got["value"] != 30.0 || got["type"] != "Alexa.DeviceControls.Volume" {
-		t.Errorf("volume sent %v", got)
+	if got := p.bodies[len(p.bodies)-1]; !strings.Contains(got, `"VolumeLevelCommand"`) || !strings.Contains(got, `"volumeLevel":30`) {
+		t.Errorf("volume sent %s", got)
 	}
+	p.idle = true
+	check(echo.SetVolume(t.Context(), 40))
+	if got := said(); got["value"] != 40.0 || got["type"] != "Alexa.DeviceControls.Volume" {
+		t.Errorf("an idle Echo got %v", got)
+	}
+	p.idle = false
 	for button, press := range map[string]func(context.Context) error{"Next": echo.Skip, "Pause": echo.Pause, "Play": echo.Resume} {
 		check(press(t.Context()))
 		if got := p.bodies[len(p.bodies)-1]; !strings.Contains(got, `"`+button+`Command"`) {

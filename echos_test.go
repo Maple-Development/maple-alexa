@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"net/http"
 	"path/filepath"
 	"testing"
 
@@ -26,6 +27,7 @@ func newHouse(t *testing.T, folder string) *house {
 		skill:     alexa.NewServer("https://pi.example", alexa.Secret{Path: "x", Key: make([]byte, 32)}, store, converter),
 		file:      filepath.Join(folder, "speakers.json"),
 		alias:     "maple music",
+		client:    &amazon.Client{HTTP: &http.Client{Transport: &amazonStub{}}},
 	}
 	if err := h.open(); err != nil {
 		t.Fatal(err)
@@ -67,9 +69,9 @@ func TestEchosComeAndGo(t *testing.T) {
 
 func TestOnlyUsesChosenEchos(t *testing.T) {
 	all := func() map[string][2]amazon.Device {
-		return map[string][2]amazon.Device{"L": echo("Logan’s Room", "L"), "K": echo("Kitchen", "K"), "E": echo("Everywhere", "E")}
+		return map[string][2]amazon.Device{"L": echo("Sam’s Room", "L"), "K": echo("Kitchen", "K"), "E": echo("Everywhere", "E")}
 	}
-	for only, want := range map[string]int{"": 3, "logan's room": 1, "Logan’s Room, Kitchen": 2, "Logan": 0} {
+	for only, want := range map[string]int{"": 3, "sam's room": 1, "Sam’s Room, Kitchen": 2, "Sam": 0} {
 		h := &house{only: split(plain(only))}
 		if got := h.chosen(all()); len(got) != want {
 			t.Errorf("%q chose %d, wanted %d", only, len(got), want)

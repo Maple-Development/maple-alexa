@@ -48,20 +48,21 @@ type Device struct {
 	touched  time.Time
 	settled  time.Time
 	quiet    time.Time
-	heard    int
 	position time.Duration
 	since    time.Time
-	volume   int
+	loud     loudness
 	missing  map[string]bool
 
 	control chan struct{}
 	fetch   chan struct{}
 	report  chan struct{}
+	volume  chan struct{}
 	fetcher fetcher
 }
 
 func (d *Device) Init() {
-	d.queue, d.volume, d.missing = newQueue(), 50, map[string]bool{}
+	d.queue, d.missing = newQueue(), map[string]bool{}
+	d.loud.level, d.volume = 50, make(chan struct{}, 1)
 	d.control, d.fetch, d.report = make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
 }
 
@@ -78,6 +79,7 @@ func (d *Device) Run(ctx context.Context) error {
 	workers.Go(func() { d.drive(ctx) })
 	workers.Go(func() { d.reporting(ctx) })
 	workers.Go(func() { d.watch(ctx) })
+	workers.Go(func() { d.sendVolume(ctx) })
 	workers.Go(func() { d.fetchSongs(ctx) })
 	return d.Client.Run(ctx)
 }
@@ -127,7 +129,7 @@ func (d *Device) state() maple.State {
 		Playing: d.started,
 		Shuffle: d.queue.shuffle,
 		Loop:    d.queue.loop,
-		Volume:  d.volume,
+		Volume:  d.loud.level,
 		Source:  d.queue.source,
 		Queue:   []maple.Track{},
 	}
@@ -235,7 +237,7 @@ func (d *Device) apply(command maple.Command) maple.Reply {
 	case "seek":
 		d.moveTo(seconds(command.Position))
 	case "volume":
-		d.volume = min(max(int(command.Volume+0.5), 0), 100)
+		d.setVolume(int(command.Volume + 0.5))
 	case "shuffle":
 		d.queue.setShuffle(command.Enabled)
 	case "loop":
@@ -312,9 +314,6 @@ func (d *Device) ending() (time.Duration, bool) {
 }
 
 func (d *Device) drive(ctx context.Context) {
-	d.mu.Lock()
-	d.heard = d.volume
-	d.mu.Unlock()
 	last := attempt{turn: -1}
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()
@@ -342,8 +341,7 @@ func (d *Device) drive(ctx context.Context) {
 		if before != d.queue.index || position != d.position || playing != d.started {
 			poke(d.report)
 		}
-		turn, volume, louder := d.turn, d.volume, d.volume != d.heard
-		d.heard = d.volume
+		turn := d.turn
 		pending := d.synced != d.turn
 		play := d.want && ready && (pending || !d.sounding)
 		hush := d.sounding && (!d.want || pending && !ready)
@@ -353,9 +351,6 @@ func (d *Device) drive(ctx context.Context) {
 		}
 		d.mu.Unlock()
 
-		if louder {
-			d.speak(ctx, "change the volume", func(ctx context.Context) error { return d.Speaker.SetVolume(ctx, volume) })
-		}
 		if hush {
 			d.speak(ctx, "pause", d.Speaker.Pause)
 		}

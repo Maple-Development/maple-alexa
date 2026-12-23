@@ -92,6 +92,7 @@ func newRig(t *testing.T, folder string) *rig {
 	d.Init()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
+	go d.sendVolume(ctx)
 	go func() { d.drive(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); <-done })
 	return &rig{d, t, speaker}
@@ -375,5 +376,45 @@ func TestWatchesTheSpeaker(t *testing.T) {
 		r.shows("b", false, 13)
 		r.expect("another app took over", "")
 		r.do(do("play"), "start, play b at 13")
+	})
+}
+
+func TestNeverDropsTheLastVolume(t *testing.T) {
+	run(t, "a", func(r *rig) {
+		volume := func(level float64) { r.apply(maple.Command{Type: "volume", Volume: level}) }
+		hear := func(level int) {
+			t.Helper()
+			r.Observe(State{Volume: level})
+			synctest.Wait()
+		}
+		for level := 49.0; level >= 20; level-- {
+			volume(level)
+		}
+		synctest.Wait()
+		r.expect("dragged", "volume 20")
+		volume(35)
+		volume(40)
+		hear(50)
+		r.wait(time.Second, "volume 40")
+		if r.state().Volume != 40 {
+			t.Errorf("went back to %d", r.state().Volume)
+		}
+		hear(20)
+		r.shows("", false, 0)
+		time.Sleep(6 * time.Second)
+		hear(50)
+		r.expect("it never arrived", "volume 40")
+		time.Sleep(6 * time.Second)
+		hear(40)
+		hear(65)
+		if r.state().Volume != 65 {
+			t.Errorf("missed a change by voice: %d", r.state().Volume)
+		}
+		r.expect("changed by voice", "")
+		r.speaker.refuse["volume 10"] = context.DeadlineExceeded
+		volume(10)
+		r.wait(2*time.Second, "volume 10, volume 10")
+		delete(r.speaker.refuse, "volume 10")
+		r.wait(time.Minute, "volume 10")
 	})
 }

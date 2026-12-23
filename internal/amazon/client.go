@@ -223,11 +223,34 @@ func (c *Client) run(ctx context.Context, device Device, kind, skill string, ext
 	}, nil)
 }
 
+func busy(err error) bool {
+	var status statusError
+	return errors.As(err, &status) && status == http.StatusTooManyRequests
+}
+
 func (c *Client) Say(ctx context.Context, device Device, text string) error {
-	return c.run(ctx, device, "Alexa.TextCommand", "amzn1.ask.1p.tellalexa", map[string]any{"text": strings.ToLower(text)})
+	for wait := 2 * time.Second; ; wait *= 2 {
+		err := c.run(ctx, device, "Alexa.TextCommand", "amzn1.ask.1p.tellalexa", map[string]any{"text": strings.ToLower(text)})
+		if !busy(err) || wait > 4*time.Second {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(wait):
+		}
+	}
 }
 
 func (c *Client) SetVolume(ctx context.Context, device Device, volume int) error {
+	err := c.do(ctx, http.MethodPost, "/api/np/command?"+device.query(), map[string]any{
+		"type":                 "VolumeLevelCommand",
+		"volumeLevel":          volume,
+		"contentFocusClientId": nil,
+	}, nil)
+	if busy(err) || err == nil {
+		return err
+	}
 	return c.run(ctx, device, "Alexa.DeviceControls.Volume", "amzn1.ask.1p.alexadevicecontrols", map[string]any{"value": volume})
 }
 
