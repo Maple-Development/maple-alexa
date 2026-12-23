@@ -57,6 +57,7 @@ type running struct {
 	echo   *amazon.Echo
 	cancel context.CancelFunc
 	misses int
+	done   <-chan struct{}
 }
 
 func (h *house) open() error {
@@ -87,10 +88,10 @@ func (h *house) place(key string) (place, error) {
 	return given, maple.WriteFile(h.file, data)
 }
 
-func (h *house) add(ctx context.Context, name string, at place, speaker player.Speaker) error {
+func (h *house) add(ctx context.Context, name string, at place, speaker player.Speaker) (<-chan struct{}, error) {
 	client, err := socketio.New(h.api, h.tokens)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	device := &player.Device{
 		ID:      at.ID,
@@ -107,20 +108,22 @@ func (h *house) add(ctx context.Context, name string, at place, speaker player.S
 	}
 	device.Init()
 	h.skill.Add(device.ID, device)
+	done := make(chan struct{})
 	h.workers.Go(func() {
+		defer close(done)
 		defer h.skill.Remove(device.ID)
 		if err := device.Run(ctx); err != nil && ctx.Err() == nil {
 			slog.Error("a speaker stopped", "device", name, "error", err)
 		}
 	})
-	return nil
+	return done, nil
 }
 
 func (h *house) named(ctx context.Context, names []string) error {
 	for _, name := range names {
 		at, err := h.place(name)
 		if err == nil {
-			err = h.add(ctx, name, at, player.ByVoice{})
+			_, err = h.add(ctx, name, at, player.ByVoice{})
 		}
 		if err != nil {
 			return err
@@ -176,8 +179,14 @@ func (h *house) update(ctx context.Context, echos map[string][2]amazon.Device) {
 	}
 	for serial, found := range echos {
 		if known := h.running[serial]; known != nil {
-			known.echo.SpeakThrough(found[1])
-			continue
+			if known.echo.Device.Name == found[0].Name {
+				known.echo.SpeakThrough(found[1])
+				continue
+			}
+			slog.Info("an Echo was renamed", "from", known.echo.Device.Name, "to", found[0].Name)
+			known.cancel()
+			<-known.done
+			delete(h.running, serial)
 		}
 		at, err := h.place(serial)
 		if err != nil {
@@ -189,7 +198,7 @@ func (h *house) update(ctx context.Context, echos map[string][2]amazon.Device) {
 		running := &running{echo: echo}
 		var inside context.Context
 		inside, running.cancel = context.WithCancel(ctx)
-		if err := h.add(inside, found[0].Name, at, echo); err != nil {
+		if running.done, err = h.add(inside, found[0].Name, at, echo); err != nil {
 			running.cancel()
 			slog.Warn("couldn't add an Echo", "device", found[0].Name, "error", err)
 			continue
