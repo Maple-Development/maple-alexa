@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Cattn/maple-alexa/internal/songs"
+	"github.com/Maple-Development/maple-alexa/internal/songs"
 )
 
 const (

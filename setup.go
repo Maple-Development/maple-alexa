@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Cattn/maple-alexa/internal/alexa"
-	"github.com/Cattn/maple-alexa/internal/skill"
+	"github.com/Maple-Development/maple-alexa/internal/alexa"
+	"github.com/Maple-Development/maple-alexa/internal/skill"
 )
 
 const (

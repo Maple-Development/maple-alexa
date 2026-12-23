@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Cattn/maple-alexa/internal/maple"
+	"github.com/Maple-Development/maple-alexa/internal/maple"
 )
 
 func id(n int) string {

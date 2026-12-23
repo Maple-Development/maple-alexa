@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Cattn/maple-alexa/internal/alexa"
+	"github.com/Maple-Development/maple-alexa/internal/alexa"
 )
 
 type object = map[string]any

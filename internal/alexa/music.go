@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Cattn/maple-alexa/internal/player"
+	"github.com/Maple-Development/maple-alexa/internal/player"
 )
 
 const (

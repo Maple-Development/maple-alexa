@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Cattn/maple-alexa/internal/maple"
+	"github.com/Maple-Development/maple-alexa/internal/maple"
 )
 
 var lastKey atomic.Int64

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Cattn/maple-alexa/internal/maple"
+	"github.com/Maple-Development/maple-alexa/internal/maple"
 )
 
 func tracks(ids string) []maple.Track {

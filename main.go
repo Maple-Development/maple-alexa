@@ -20,11 +20,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Cattn/maple-alexa/internal/alexa"
-	"github.com/Cattn/maple-alexa/internal/amazon"
-	"github.com/Cattn/maple-alexa/internal/maple"
-	"github.com/Cattn/maple-alexa/internal/socketio"
-	"github.com/Cattn/maple-alexa/internal/songs"
+	"github.com/Maple-Development/maple-alexa/internal/alexa"
+	"github.com/Maple-Development/maple-alexa/internal/amazon"
+	"github.com/Maple-Development/maple-alexa/internal/maple"
+	"github.com/Maple-Development/maple-alexa/internal/socketio"
+	"github.com/Maple-Development/maple-alexa/internal/songs"
 )
 
 func main() {

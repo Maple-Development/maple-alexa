@@ -6,10 +6,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Cattn/maple-alexa/internal/alexa"
-	"github.com/Cattn/maple-alexa/internal/amazon"
-	"github.com/Cattn/maple-alexa/internal/maple"
-	"github.com/Cattn/maple-alexa/internal/songs"
+	"github.com/Maple-Development/maple-alexa/internal/alexa"
+	"github.com/Maple-Development/maple-alexa/internal/amazon"
+	"github.com/Maple-Development/maple-alexa/internal/maple"
+	"github.com/Maple-Development/maple-alexa/internal/songs"
 )
 
 func newHouse(t *testing.T, folder string) *house {

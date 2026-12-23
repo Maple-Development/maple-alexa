@@ -7,7 +7,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/Cattn/maple-alexa/internal/player"
+	"github.com/Maple-Development/maple-alexa/internal/player"
 )
 
 type Echo struct {

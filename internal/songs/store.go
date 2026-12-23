@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Cattn/maple-alexa/internal/maple"
+	"github.com/Maple-Development/maple-alexa/internal/maple"
 )
 
 const Unwanted = math.MaxInt
