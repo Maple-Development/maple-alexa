@@ -31,6 +31,7 @@ const (
 	audioFor    = 6 * time.Hour
 	arriveAfter = 25 * time.Second
 	lookEvery   = 200 * time.Millisecond
+	startWithin = time.Minute
 )
 
 //go:embed icon.png
@@ -69,6 +70,9 @@ type Server struct {
 	verifier  *verifier
 
 	mu        sync.RWMutex
+	asked     time.Time
+	found     bool
+	misses    int
 	players   map[string]Player
 	playlists map[string]string
 }
@@ -103,6 +107,37 @@ func (s *Server) player(id string) Player {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.players[id]
+}
+
+func (s *Server) note(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.asked = time.Now()
+	switch name {
+	case searchFor:
+		if s.found {
+			s.misses++
+		}
+		s.found = true
+	case startPlaying, playNext:
+		s.found, s.misses = false, 0
+	}
+}
+
+func (s *Server) Activity() (last time.Time, misses int) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	misses = s.misses
+	if s.found && time.Since(s.asked) > startWithin {
+		misses++
+	}
+	return s.asked, misses
+}
+
+func (s *Server) Renewed() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.found, s.misses = false, 0
 }
 
 func (s *Server) Endpoint() string {

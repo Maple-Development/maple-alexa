@@ -43,7 +43,6 @@ func run() error {
 	listen := flag.String("listen", "127.0.0.1:3100", "address to listen on")
 	ffmpeg := flag.String("ffmpeg", env("FFMPEG", "ffmpeg"), "path to ffmpeg")
 	alias := flag.String("skill", env("SKILL_NAME", "maple music"), "what you call the skill when you talk to Alexa")
-	playlist := flag.String("playlist", os.Getenv("SKILL_PLAYLIST"), "one playlist name to use for every speaker")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -57,6 +56,13 @@ func run() error {
 	if os.Getenv("GOMEMLIMIT") == "" {
 		debug.SetMemoryLimit(128 << 20)
 	}
+	secret, err := alexa.LoadSecret(filepath.Join(*data, "alexa.json"))
+	if err != nil {
+		return err
+	}
+	if flag.Arg(0) == "setup" {
+		return setUp(ctx, *data, *listen, *public, *alias, secret)
+	}
 
 	tokens, err := login(*api, *data)
 	if err != nil {
@@ -66,15 +72,15 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	secret, err := alexa.LoadSecret(filepath.Join(*data, "alexa.json"))
-	if err != nil {
-		return err
-	}
 	converter := &alexa.Converter{FFmpeg: *ffmpeg, Folder: filepath.Join(*data, "converted")}
 	if err := converter.Open(); err != nil {
 		return err
 	}
 	client, err := loadAmazon(*data)
+	if err != nil {
+		return err
+	}
+	keeper, err := loadSetup(*data)
 	if err != nil {
 		return err
 	}
@@ -87,7 +93,13 @@ func run() error {
 		file:      filepath.Join(*data, "speakers.json"),
 		client:    client,
 		alias:     *alias,
-		playlist:  *playlist,
+		keeper:    keeper,
+	}
+	if keeper != nil {
+		home.alias = keeper.State.Alias
+		keeper.State.Public, keeper.Endpoint = strings.TrimRight(*public, "/"), home.skill.Endpoint()
+	} else {
+		slog.Warn("Alexa doesn't know about Maple yet, so run setup first")
 	}
 	if err := home.open(); err != nil {
 		return err
@@ -110,6 +122,9 @@ func serve(ctx context.Context, address string, home *house, names []string) err
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
 	slog.Info("ready for Alexa", "endpoint", home.skill.Endpoint(), "listening", address)
+	if home.keeper != nil {
+		home.workers.Go(func() { keep(ctx, home.keeper, home.skill) })
+	}
 	done := make(chan error, 2)
 	go func() { done <- server.Serve(listener) }()
 	if home.client != nil {

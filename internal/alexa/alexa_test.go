@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Cattn/maple-alexa/internal/maple"
@@ -220,11 +221,22 @@ func TestMusic(t *testing.T) {
 	if got := find("playlist.maple-2"); got != "maple.bedroom" {
 		t.Errorf("found %q", got)
 	}
-	if got := find("playlist.metronome-test"); got != "maple.kitchen" {
-		t.Errorf("an unknown playlist found %q", got)
+	for _, id := range []string{AnyPlaylist, ""} {
+		if got := find(id); got != "maple.kitchen" {
+			t.Errorf("%q found %q instead of the last used", id, got)
+		}
+	}
+	if got := find("artist.someone-else"); got != "" {
+		t.Errorf("someone else's music found %q", got)
+	}
+	for words, want := range map[string]string{"My Queue": "maple.kitchen", "Thriller": ""} {
+		payload := `{"selectionCriteria":{"attributes":[{"type":"PLAYLIST","value":"` + words + `"},{"type":"MEDIA_TYPE","value":"PLAYLIST"}]}}`
+		if got := ask(t, s, "Alexa.Media.Search", "GetPlayableContent", payload).Payload.Content.ID; got != want {
+			t.Errorf("%q found %q", words, got)
+		}
 	}
 	kitchen.empty = true
-	if got := find("anything"); got != "maple.bedroom" {
+	if got := find(AnyPlaylist); got != "maple.bedroom" {
 		t.Errorf("chose %q with an empty kitchen", got)
 	}
 	first := ask(t, s, "Alexa.Media.Playback", "Initiate", `{"contentId":"maple.bedroom"}`).Payload.PlaybackMethod.FirstItem
@@ -409,4 +421,31 @@ func TestBrokenSongs(t *testing.T) {
 			t.Errorf("opened a broken song: %v", err)
 		}
 	}
+}
+
+func TestNoticesWhenAlexaNeverStarts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := NewServer("https://pi.example", Secret{Path: "x", Key: make([]byte, 32)}, nil, nil)
+		s.Add("kitchen", "playlist.maple-1", &fakePlayer{waiting: time.Now()})
+		check := func(when string, want int) {
+			t.Helper()
+			if _, misses := s.Activity(); misses != want {
+				t.Errorf("%s: %d misses, wanted %d", when, misses, want)
+			}
+		}
+		search := func() { ask(t, s, "Alexa.Media.Search", "GetPlayableContent", `{}`) }
+		search()
+		check("just searched", 0)
+		ask(t, s, "Alexa.Media.Playback", "Initiate", `{"contentId":"maple.kitchen"}`)
+		time.Sleep(2 * time.Minute)
+		check("it started", 0)
+		search()
+		time.Sleep(2 * time.Minute)
+		check("it never started", 1)
+		search()
+		time.Sleep(2 * time.Minute)
+		check("twice", 2)
+		s.Renewed()
+		check("refreshed", 0)
+	})
 }

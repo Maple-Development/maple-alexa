@@ -16,6 +16,7 @@ import (
 	"github.com/Cattn/maple-alexa/internal/amazon"
 	"github.com/Cattn/maple-alexa/internal/maple"
 	"github.com/Cattn/maple-alexa/internal/player"
+	"github.com/Cattn/maple-alexa/internal/skill"
 	"github.com/Cattn/maple-alexa/internal/socketio"
 	"github.com/Cattn/maple-alexa/internal/songs"
 )
@@ -24,11 +25,6 @@ const (
 	lookEvery  = 2 * time.Minute
 	missesLeft = 2
 )
-
-var numbers = []string{
-	"one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
-	"eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
-}
 
 type house struct {
 	api       string
@@ -39,9 +35,9 @@ type house struct {
 	file      string
 	saved     map[string]place
 
-	client   *amazon.Client
-	alias    string
-	playlist string
+	client *amazon.Client
+	alias  string
+	keeper *skill.Setup
 
 	workers sync.WaitGroup
 	running map[string]*running
@@ -82,14 +78,14 @@ func (h *house) place(key string) (place, error) {
 		used[saved.Number] = true
 	}
 	given := place{ID: newID()}
-	for number := 1; number <= len(numbers); number++ {
+	for number := 1; number <= skill.Speakers; number++ {
 		if !used[number] {
 			given.Number = number
 			break
 		}
 	}
 	if given.Number == 0 {
-		return given, fmt.Errorf("there's only room for %d speakers", len(numbers))
+		return given, fmt.Errorf("there's only room for %d speakers", skill.Speakers)
 	}
 	h.saved[key] = given
 	data, err := json.MarshalIndent(h.saved, "", "\t")
@@ -114,7 +110,8 @@ func (h *house) add(ctx context.Context, name string, at place, speaker player.S
 		Prepare: h.converter.Prepare,
 	}
 	device.Init()
-	h.skill.Add(device.ID, fmt.Sprintf("playlist.maple-%d", at.Number), device)
+	playlist, _ := skill.Playlist(at.Number)
+	h.skill.Add(device.ID, playlist, device)
 	h.workers.Go(func() {
 		defer h.skill.Remove(device.ID)
 		if err := device.Run(ctx); err != nil && ctx.Err() == nil {
@@ -179,10 +176,7 @@ func (h *house) update(ctx context.Context, echos map[string][2]amazon.Device) {
 			slog.Warn("couldn't add an Echo", "device", found[0].Name, "error", err)
 			continue
 		}
-		phrase := h.playlist
-		if phrase == "" {
-			phrase = "queue " + numbers[at.Number-1]
-		}
+		_, phrase := skill.Playlist(at.Number)
 		echo := &amazon.Echo{Client: h.client, Device: found[0], Skill: h.alias, Phrase: phrase}
 		echo.SpeakThrough(found[1])
 		running := &running{echo: echo}

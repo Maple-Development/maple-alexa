@@ -4,15 +4,25 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/Cattn/maple-alexa/internal/player"
 )
 
-const contentPrefix = "maple."
+const (
+	contentPrefix = "maple."
+	searchFor     = "Alexa.Media.Search.GetPlayableContent"
+	startPlaying  = "Alexa.Media.Playback.Initiate"
+	playNext      = "Alexa.Audio.PlayQueue.GetNextItem"
+)
 
 type object = map[string]any
+
+const AnyPlaylist = "playlist.maple"
+
+var QueueNames = []string{"my queue", "my maple queue", "my music", "my songs"}
 
 type Player interface {
 	Waiting() (time.Time, bool)
@@ -91,14 +101,15 @@ func (s *Server) handle(body []byte) object {
 	}
 	name := given.Header.Namespace + "." + given.Header.Name
 	slog.Info("Alexa asked", "for", name)
+	s.note(name)
 	payload := given.Payload
-	if name == "Alexa.Media.Search.GetPlayableContent" {
+	if name == searchFor {
 		return s.search(given)
 	}
 	current := payload.Current.unwrap()
 	content := current.ContentID
 	switch name {
-	case "Alexa.Media.Playback.Initiate":
+	case startPlaying:
 		content = payload.ContentID
 	case "Alexa.Media.PlayQueue.GetItem":
 		current = payload.Target.unwrap()
@@ -119,7 +130,7 @@ func (s *Server) handle(body []byte) object {
 	}
 	const queue = "Alexa.Audio.PlayQueue"
 	switch name {
-	case "Alexa.Media.Playback.Initiate":
+	case startPlaying:
 		item, ok := speaker.Begin()
 		if !ok {
 			return refuse("CONTENT_NOT_FOUND", "Nothing is queued in Maple.")
@@ -131,7 +142,7 @@ func (s *Server) handle(body []byte) object {
 			"rules":     object{"feedback": object{"type": "PREFERENCE", "enabled": false}},
 			"firstItem": s.item(device, item),
 		}})
-	case queue + ".GetNextItem":
+	case playNext:
 		item, ok := speaker.Following(current.ID)
 		if !ok {
 			return message(queue, "GetNextItem.Response", "1.0", object{"isQueueFinished": true, "item": nil})
@@ -167,13 +178,22 @@ func (s *Server) handle(body []byte) object {
 
 func (s *Server) search(given directive) object {
 	s.mu.RLock()
-	device := ""
+	device, other := "", ""
 	for _, attribute := range given.Payload.SelectionCriteria.Attributes {
+		if attribute.Type == "MEDIA_TYPE" || attribute.EntityID == "" && attribute.Value == "" {
+			continue
+		}
 		if id, ok := s.playlists[attribute.EntityID]; ok {
 			device = id
+		} else if attribute.EntityID != AnyPlaylist && !slices.Contains(QueueNames, strings.ToLower(attribute.Value)) {
+			other = attribute.Type
 		}
 	}
 	s.mu.RUnlock()
+	if device == "" && other != "" {
+		slog.Info("Alexa asked for something Maple can't look up", "type", other)
+		return refuse("CONTENT_NOT_FOUND", "Only the Maple queue can be asked for by name.")
+	}
 	if device == "" {
 		device = s.latest()
 	}
