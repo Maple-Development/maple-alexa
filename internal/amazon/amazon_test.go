@@ -185,7 +185,7 @@ func TestControlsAnEcho(t *testing.T) {
 		}
 	}
 	state, err := echo.State(t.Context())
-	if err != nil || !state.Playing || state.Title != "Night Drive" || state.Position != 21*time.Second || state.Volume != 40 {
+	if err != nil || !state.Playing || state.Title != "Night Drive" || state.Paused || state.Position != 21*time.Second || state.Length != 226*time.Second || state.Volume != 40 {
 		t.Errorf("state is %+v, %v", state, err)
 	}
 	if p.sessions != 1 {

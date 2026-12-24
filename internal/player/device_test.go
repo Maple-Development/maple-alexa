@@ -346,7 +346,7 @@ func TestWatchesTheSpeaker(t *testing.T) {
 	run(t, "a b c", func(r *rig) {
 		see := func(title string, playing bool, at time.Duration, volume int) {
 			t.Helper()
-			r.Observe(State{Playing: playing, Title: title, Position: at * time.Second, Volume: volume})
+			r.Observe(State{Playing: playing, Paused: !playing, Title: title, Position: at * time.Second, Volume: volume})
 			synctest.Wait()
 		}
 		r.do(continuing("a", "b c", 0, true), "start, play a at 0")
@@ -375,9 +375,12 @@ func TestWatchesTheSpeaker(t *testing.T) {
 		r.shows("b", true, 3)
 		time.Sleep(10 * time.Second)
 		see("The news", true, 0, -1)
-		r.shows("b", false, 13)
+		r.shows("b", true, 13)
+		time.Sleep(12 * time.Second)
+		see("The news", true, 12, -1)
+		r.shows("b", false, 25)
 		r.expect("another app took over", "")
-		r.do(do("play"), "start, play b at 13")
+		r.do(do("play"), "start, play b at 25")
 	})
 }
 

@@ -18,8 +18,10 @@ type Speaker interface {
 
 type State struct {
 	Playing  bool
+	Paused   bool
 	Title    string
 	Position time.Duration
+	Length   time.Duration
 	Volume   int
 }
 

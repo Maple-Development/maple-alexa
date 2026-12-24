@@ -29,6 +29,11 @@ const (
 
 var commands = []string{"seek", "volume", "shuffle", "loop", "playIndex", "playCollection", "continue", "enqueue"}
 
+type alias struct {
+	key   int64
+	title string
+}
+
 type shown struct {
 	id      string
 	picture string
@@ -58,6 +63,9 @@ type Device struct {
 	upNext   int64
 	touched  time.Time
 	settled  time.Time
+	odd      time.Time
+	lost     time.Time
+	alias    alias
 	quiet    time.Time
 	position time.Duration
 	since    time.Time

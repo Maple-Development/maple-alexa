@@ -71,6 +71,7 @@ func (d *Device) Waiting() (time.Time, bool) {
 func (d *Device) load() Item {
 	d.synced, d.live, d.sounding, d.want = d.turn, true, true, true
 	d.started, d.upNext, d.leaving = false, 0, false
+	d.lost = time.Time{}
 	return d.item(d.queue.index, d.position)
 }
 
@@ -93,7 +94,15 @@ func (d *Device) catchUp(key string) {
 	}
 }
 
+func (d *Device) regain() {
+	if !d.live {
+		d.live, d.sounding, d.want = true, true, true
+	}
+	d.lost = time.Time{}
+}
+
 func (d *Device) advance(at int) {
+	d.regain()
 	d.queue.moveTo(at)
 	d.position, d.since, d.started = 0, time.Now(), true
 	d.settled = time.Now()
@@ -218,7 +227,7 @@ func (d *Device) Fetched(key string) {
 
 func (d *Device) stop() {
 	d.position, d.started, d.want = 0, false, false
-	d.live, d.sounding = false, false
+	d.live, d.sounding, d.lost = false, false, time.Time{}
 	d.upNext, d.leaving = 0, false
 }
 

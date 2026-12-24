@@ -271,7 +271,8 @@ type Playing struct {
 		Title string `json:"title"`
 	} `json:"infoText"`
 	Progress struct {
-		At float64 `json:"mediaProgress"`
+		At     float64 `json:"mediaProgress"`
+		Length float64 `json:"mediaLength"`
 	} `json:"progress"`
 	Volume *struct {
 		Volume int  `json:"volume"`
