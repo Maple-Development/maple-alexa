@@ -109,6 +109,10 @@ func (s *Server) Remove(id string) {
 	delete(s.players, id)
 }
 
+func (s *Server) Has(id string) bool {
+	return s.player(id) != nil
+}
+
 func (s *Server) player(id string) Player {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

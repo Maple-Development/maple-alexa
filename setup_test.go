@@ -37,7 +37,8 @@ func TestKeepsTheSkillFresh(t *testing.T) {
 		server := alexa.NewServer("https://pi.example", alexa.Secret{Path: "x", Key: make([]byte, 32)}, nil, nil, nil)
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
-		go func() { keep(ctx, setup, server); close(done) }()
+		h := &house{keeper: setup, skill: server}
+		go func() { h.keep(ctx); close(done) }()
 		check := func(length time.Duration, want int) {
 			t.Helper()
 			time.Sleep(length)
@@ -52,5 +53,27 @@ func TestKeepsTheSkillFresh(t *testing.T) {
 		check(2*time.Hour, 2)
 		cancel()
 		<-done
+	})
+}
+
+func TestWaitsWhileTheSkillIsOff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &house{}
+		h.off.Lock()
+		go func() {
+			time.Sleep(4 * time.Second)
+			h.off.Unlock()
+		}()
+		start := time.Now()
+		if err := h.ready(t.Context()); err != nil || time.Since(start) < 4*time.Second {
+			t.Errorf("was ready after %s, %v", time.Since(start), err)
+		}
+		h.off.Lock()
+		defer h.off.Unlock()
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		if err := h.ready(ctx); err == nil {
+			t.Error("was ready while the skill was off")
+		}
 	})
 }

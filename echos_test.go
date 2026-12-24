@@ -61,6 +61,10 @@ func TestEchosComeAndGo(t *testing.T) {
 	if h.running["B"] != nil || h.running["K"] == nil {
 		t.Error("kept the wrong Echos")
 	}
+	h.update(ctx, map[string][2]amazon.Device{"K": echo("Big Kitchen", "K")})
+	if known := h.running["K"]; known == nil || known.echo.Device.Name != "Big Kitchen" || !h.skill.Has(h.saved["K"].ID) {
+		t.Errorf("a renamed Echo became %+v", known)
+	}
 	again := newHouse(t, folder)
 	if at, err := again.place("B"); err != nil || at != before {
 		t.Errorf("came back as %+v, was %+v, %v", at, before, err)

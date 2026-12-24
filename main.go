@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -36,9 +37,16 @@ func main() {
 }
 
 func run() error {
+	if err := loadSettings(settingsFile); err != nil {
+		return err
+	}
 	api := flag.String("api", env("MAPLE_API", "https://api.maple.music"), "address of Maple's API")
 	data := flag.String("data", env("MAPLE_DATA", "data"), "folder for songs and the saved logins")
-	limit := flag.Int64("limit", 5000, "how many MB of songs to keep")
+	songLimit, err := strconv.ParseInt(env("SONG_LIMIT", "5000"), 10, 64)
+	if err != nil || songLimit <= 0 {
+		return errors.New("SONG_LIMIT should be a number of MB, like 5000")
+	}
+	limit := flag.Int64("limit", songLimit, "how many MB of songs to keep")
 	names := flag.String("names", "Echo", "names of the speakers, separated by commas, when you haven't signed in to Amazon")
 	only := flag.String("echos", os.Getenv("ECHOS"), "names of the only Echos to use, separated by commas")
 	public := flag.String("public", os.Getenv("PUBLIC_URL"), "https address Alexa can reach this at")
@@ -136,12 +144,20 @@ func serve(ctx context.Context, address string, home *house, names []string) err
 	slog.Info("ready for Alexa", "endpoint", home.skill.Endpoint(), "listening", address)
 	home.workers.Go(func() { home.covers.Run(ctx) })
 	if home.keeper != nil {
-		home.workers.Go(func() { keep(ctx, home.keeper, home.skill) })
+		home.workers.Go(func() { home.keep(ctx) })
 	}
 	done := make(chan error, 2)
 	go func() { done <- server.Serve(listener) }()
 	if home.client != nil {
-		go func() { done <- home.watch(ctx) }()
+		go func() {
+			if home.keeper != nil && home.keeper.State.Renewed.IsZero() {
+				slog.Info("telling Alexa about this app's new address")
+				if err := home.refresh(ctx); err != nil {
+					slog.Warn("couldn't refresh the skill", "error", err)
+				}
+			}
+			done <- home.watch(ctx)
+		}()
 	} else if err := home.named(ctx, names); err != nil {
 		return err
 	}
