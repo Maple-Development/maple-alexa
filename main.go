@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -36,9 +37,16 @@ func main() {
 }
 
 func run() error {
+	if err := loadSettings(settingsFile); err != nil {
+		return err
+	}
 	api := flag.String("api", env("MAPLE_API", "https://api.maple.music"), "address of Maple's API")
 	data := flag.String("data", env("MAPLE_DATA", "data"), "folder for songs and the saved logins")
-	limit := flag.Int64("limit", 5000, "how many MB of songs to keep")
+	songLimit, err := strconv.ParseInt(env("SONG_LIMIT", "5000"), 10, 64)
+	if err != nil || songLimit <= 0 {
+		return errors.New("SONG_LIMIT should be a number of MB, like 5000")
+	}
+	limit := flag.Int64("limit", songLimit, "how many MB of songs to keep")
 	names := flag.String("names", "Echo", "names of the speakers, separated by commas, when you haven't signed in to Amazon")
 	only := flag.String("echos", os.Getenv("ECHOS"), "names of the only Echos to use, separated by commas")
 	public := flag.String("public", os.Getenv("PUBLIC_URL"), "https address Alexa can reach this at")
