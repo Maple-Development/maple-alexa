@@ -191,25 +191,25 @@ Amazon needs to know this app before it can make a skill for you.
 	}
 }
 
-func keep(ctx context.Context, setup *skill.Setup, server *alexa.Server) {
-	setup.Say = func(text string) { slog.Info(text) }
+func (h *house) keep(ctx context.Context) {
+	h.keeper.Say = func(text string) { slog.Info(text) }
 	var tried time.Time
 	for {
-		last, misses := server.Activity()
-		old := time.Since(setup.State.Renewed) > renewAfter && time.Since(last) > quietFor
-		if (old || misses >= maxMisses) && time.Since(tried) > retryAfter {
-			tried = time.Now()
-			if err := setup.Renew(ctx); err != nil {
-				slog.Warn("couldn't refresh the skill", "error", err)
-			} else {
-				server.Renewed()
-				slog.Info("refreshed the skill")
-			}
-		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(checkEvery):
+		}
+		last, misses := h.skill.Activity()
+		old := time.Since(h.keeper.State.Renewed) > renewAfter && time.Since(last) > quietFor
+		if !old && misses < maxMisses || time.Since(tried) <= retryAfter {
+			continue
+		}
+		tried = time.Now()
+		if err := h.refresh(ctx); err != nil {
+			slog.Warn("couldn't refresh the skill", "error", err)
+		} else {
+			slog.Info("refreshed the skill")
 		}
 	}
 }

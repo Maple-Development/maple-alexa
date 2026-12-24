@@ -28,6 +28,8 @@ import (
 const (
 	lookEvery  = 2 * time.Minute
 	missesLeft = 2
+	wakeUp     = 5 * time.Second
+	checkReady = 200 * time.Millisecond
 )
 
 type house struct {
@@ -47,6 +49,27 @@ type house struct {
 
 	workers sync.WaitGroup
 	running map[string]*running
+	off     sync.RWMutex
+}
+
+func (h *house) refresh(ctx context.Context) error {
+	h.off.Lock()
+	defer h.off.Unlock()
+	if err := h.keeper.Renew(ctx); err != nil {
+		return err
+	}
+	h.skill.Renewed()
+	return skill.Pause(ctx, wakeUp)
+}
+
+func (h *house) ready(ctx context.Context) error {
+	for !h.off.TryRLock() {
+		if err := skill.Pause(ctx, checkReady); err != nil {
+			return errors.New("the skill is still refreshing")
+		}
+	}
+	h.off.RUnlock()
+	return nil
 }
 
 type place struct {
@@ -193,7 +216,7 @@ func (h *house) update(ctx context.Context, echos map[string][2]amazon.Device) {
 			slog.Warn("couldn't add an Echo", "device", found[0].Name, "error", err)
 			continue
 		}
-		echo := &amazon.Echo{Client: h.client, Device: found[0], Skill: h.alias, Expect: func() { h.skill.Expect(at.ID) }}
+		echo := &amazon.Echo{Client: h.client, Device: found[0], Skill: h.alias, Expect: func() { h.skill.Expect(at.ID) }, Ready: h.ready}
 		echo.SpeakThrough(found[1])
 		running := &running{echo: echo}
 		var inside context.Context

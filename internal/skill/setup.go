@@ -22,7 +22,7 @@ const (
 	playlistType  = "AMAZON.MusicPlaylist"
 	playlistUsage = "AlexaMusic.Catalog.MusicPlaylist"
 	catalogTitle  = "Maple"
-	settle        = time.Minute
+	settle        = 3 * time.Second
 )
 
 type State struct {
@@ -84,7 +84,7 @@ func (s *Setup) Run(ctx context.Context) error {
 			return err
 		}
 	}
-	s.Say("Turning the skill on. This takes a minute…")
+	s.Say("Turning the skill on…")
 	return s.Renew(ctx)
 }
 

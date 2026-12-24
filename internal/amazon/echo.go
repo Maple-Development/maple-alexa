@@ -15,6 +15,7 @@ type Echo struct {
 	Device Device
 	Skill  string
 	Expect func()
+	Ready  func(ctx context.Context) error
 
 	through atomic.Pointer[Device]
 }
@@ -31,6 +32,11 @@ func (e *Echo) Start(ctx context.Context) error {
 	}
 	if through.Serial != e.Device.Serial {
 		words += " on " + speakable(e.Device.Name)
+	}
+	if e.Ready != nil {
+		if err := e.Ready(ctx); err != nil {
+			return err
+		}
 	}
 	if e.Expect != nil {
 		e.Expect()

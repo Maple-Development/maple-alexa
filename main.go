@@ -144,12 +144,20 @@ func serve(ctx context.Context, address string, home *house, names []string) err
 	slog.Info("ready for Alexa", "endpoint", home.skill.Endpoint(), "listening", address)
 	home.workers.Go(func() { home.covers.Run(ctx) })
 	if home.keeper != nil {
-		home.workers.Go(func() { keep(ctx, home.keeper, home.skill) })
+		home.workers.Go(func() { home.keep(ctx) })
 	}
 	done := make(chan error, 2)
 	go func() { done <- server.Serve(listener) }()
 	if home.client != nil {
-		go func() { done <- home.watch(ctx) }()
+		go func() {
+			if home.keeper != nil && home.keeper.State.Renewed.IsZero() {
+				slog.Info("telling Alexa about this app's new address")
+				if err := home.refresh(ctx); err != nil {
+					slog.Warn("couldn't refresh the skill", "error", err)
+				}
+			}
+			done <- home.watch(ctx)
+		}()
 	} else if err := home.named(ctx, names); err != nil {
 		return err
 	}
