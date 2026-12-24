@@ -47,6 +47,7 @@ func run() error {
 		return errors.New("SONG_LIMIT should be a number of MB, like 5000")
 	}
 	limit := flag.Int64("limit", songLimit, "how many MB of songs to keep")
+	host := flag.String("device", env("DEVICE_NAME", hostname()), "what to call this device in Maple")
 	names := flag.String("names", "Echo", "names of the speakers, separated by commas, when you haven't signed in to Amazon")
 	only := flag.String("echos", os.Getenv("ECHOS"), "names of the only Echos to use, separated by commas")
 	public := flag.String("public", os.Getenv("PUBLIC_URL"), "https address Alexa can reach this at")
@@ -99,6 +100,7 @@ func run() error {
 		return err
 	}
 	home := &house{
+		host:      strings.TrimSpace(*host),
 		api:       *api,
 		tokens:    tokens,
 		store:     store,
@@ -220,6 +222,11 @@ func showEchos(ctx context.Context, client *amazon.Client) error {
 		fmt.Printf("- %s (%s): %s\n", device.Name, device.Family, note)
 	}
 	return nil
+}
+
+func hostname() string {
+	name, _ := os.Hostname()
+	return name
 }
 
 func env(name, fallback string) string {

@@ -156,6 +156,7 @@ These go in `maple-alexa.env` next to the app, or in `/etc/maple-alexa.env` if y
 | `PUBLIC_URL`  | The https address Alexa can reach the app at   | Required                  |
 | `MAPLE_TOKEN` | Your personal token                            | Required                  |
 | `ECHOS`       | The only Echos to use, separated by commas     | All of them               |
+| `DEVICE_NAME` | What this device is called in Maple              | Its own name              |
 | `SKILL_NAME`  | What you call it when you talk to Alexa        | `maple music`             |
 | `SONG_LIMIT`  | How many MB of songs to keep                   | `5000`                    |
 | `FFMPEG`      | Where ffmpeg is                                | Finds it by itself        |

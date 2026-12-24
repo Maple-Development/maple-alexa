@@ -463,3 +463,17 @@ func TestCarriesOnAfterARestart(t *testing.T) {
 		}
 	})
 }
+
+func TestShortensNames(t *testing.T) {
+	for name, want := range map[string]string{
+		"DietPi":                         "DietPi",
+		strings.Repeat("a", 41):          strings.Repeat("a", 40),
+		strings.Repeat("a", 39) + "🎵":    strings.Repeat("a", 39),
+		strings.Repeat("é", 40):          strings.Repeat("é", 40),
+		strings.Repeat("a", 39) + " and": strings.Repeat("a", 39),
+	} {
+		if got := short(name); got != want {
+			t.Errorf("%q became %q", name, got)
+		}
+	}
+}

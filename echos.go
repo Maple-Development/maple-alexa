@@ -33,6 +33,7 @@ const (
 )
 
 type house struct {
+	host      string
 	api       string
 	tokens    socketio.TokenSource
 	store     *songs.Store
@@ -119,6 +120,7 @@ func (h *house) add(ctx context.Context, name string, at place, speaker player.S
 	device := &player.Device{
 		ID:      at.ID,
 		Name:    name,
+		Host:    h.host,
 		API:     h.api,
 		Client:  client,
 		Store:   h.store,

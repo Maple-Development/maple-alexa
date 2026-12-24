@@ -103,6 +103,7 @@ type Capabilities struct {
 type Registration struct {
 	ID           string       `json:"id"`
 	Name         string       `json:"name"`
+	Host         string       `json:"host,omitempty"`
 	TrackCount   int          `json:"trackCount"`
 	Capabilities Capabilities `json:"capabilities"`
 	Protocol     int          `json:"protocol"`

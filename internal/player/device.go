@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"github.com/Maple-Development/maple-alexa/internal/maple"
 	"github.com/Maple-Development/maple-alexa/internal/socketio"
@@ -18,6 +20,7 @@ const (
 	speakTimeout = 20 * time.Second
 	restartAfter = 3 * time.Second
 	maxQueue     = 50
+	maxName      = 40
 	startWait    = 15 * time.Second
 	skipWait     = 6 * time.Second
 	resumeWithin = 10 * time.Minute
@@ -34,6 +37,7 @@ type shown struct {
 type Device struct {
 	ID      string
 	Name    string
+	Host    string
 	API     string
 	Client  *socketio.Client
 	Store   *songs.Store
@@ -95,6 +99,16 @@ func (d *Device) Run(ctx context.Context) error {
 	return d.Client.Run(ctx)
 }
 
+func short(name string) string {
+	size := 0
+	for at, letter := range name {
+		if size += utf16.RuneLen(letter); size > maxName {
+			return strings.TrimSpace(name[:at])
+		}
+	}
+	return name
+}
+
 func poke(channel chan struct{}) {
 	select {
 	case channel <- struct{}{}:
@@ -108,7 +122,8 @@ func (d *Device) register(ctx context.Context) {
 	var reply maple.Reply
 	err := d.Client.Ask(asking, "peer:register", maple.Registration{
 		ID:           d.ID,
-		Name:         d.Name,
+		Name:         short(d.Name),
+		Host:         short(d.Host),
 		TrackCount:   d.Store.Count(),
 		Capabilities: maple.Capabilities{Control: true, Receive: true, Library: true, Commands: commands},
 		Protocol:     1,
