@@ -169,8 +169,6 @@ When it runs out of room, the songs you haven't played for longest go first.
 go test ./...
 ```
 
-Pushing a tag like `v0.1.0` builds every platform and makes a release.
-
 ## Credits
 
 [ma-alexa-music-skill](https://github.com/312-dev/ma-alexa-music-skill) worked out a lot of what Alexa expects from a music skill.
