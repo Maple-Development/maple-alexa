@@ -59,8 +59,10 @@ func (e *Echo) State(ctx context.Context) (player.State, error) {
 	}
 	state := player.State{
 		Playing:  playing.State == "PLAYING",
+		Paused:   playing.State == "PAUSED",
 		Title:    playing.Info.Title,
 		Position: time.Duration(playing.Progress.At * float64(time.Second)),
+		Length:   time.Duration(playing.Progress.Length * float64(time.Second)),
 		Volume:   -1,
 	}
 	if playing.Volume != nil && !playing.Volume.Muted {
