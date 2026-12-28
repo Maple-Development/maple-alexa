@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Maple Echo test</title>
+		<style>
+			:root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.45; }
+			body { max-width: 56rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+			section { border: 1px solid #8884; border-radius: 1rem; padding: 1rem 1.25rem; margin: 1rem 0; }
+			h1 { margin: 0; } h2 { font-size: 1.05rem; margin: 0 0 0.25rem; } p { margin: 0.25rem 0 0.75rem; opacity: 0.8; }
+			button, select { font: inherit; padding: 0.45rem 0.9rem; border-radius: 999px; border: 1px solid #8886; margin: 0.15rem 0.2rem 0.15rem 0; cursor: pointer; }
+			button:disabled { opacity: 0.45; cursor: default; }
+			table { border-collapse: collapse; width: 100%; font-size: 0.9rem; } th, td { text-align: left; padding: 0.3rem 0.6rem 0.3rem 0; border-bottom: 1px solid #8883; }
+			#log { font: 0.8rem ui-monospace, monospace; max-height: 16rem; overflow: auto; white-space: pre-wrap; margin: 0; }
+			#note { min-height: 1.5rem; font-weight: 600; } .bad { color: #d33; } .good { color: #2a8a3e; }
+		</style>
+	</head>
+	<body>
+		<h1>Maple Echo test</h1>
+		<p id="note" role="status">Starting…</p>
+		<section id="signin" hidden>
+			<h2>Sign in to Amazon</h2>
+			<p>Use the account your Echos are on. The login is saved in the <code>data</code> folder on this computer.</p>
+			<a id="signin-link" target="_blank" rel="noopener">Open the sign-in page</a>
+		</section>
+		<main id="main" hidden>
+			<section>
+				<h2>1. Pick an Echo</h2>
+				<select id="echo" aria-label="Echo"></select>
+			</section>
+			<section>
+				<h2>2. Play and control</h2>
+				<p>You should hear clicks once a second. Track two is higher.</p>
+				<button data-do="play" data-how="open">Play</button>
+				<button data-do="play" data-how="update">Play (without reopening)</button>
+				<button data-do="next" data-how="open">Next</button>
+				<button data-do="next" data-how="media">Next (real button)</button>
+				<button data-do="next" data-how="update">Next (without reopening)</button>
+				<button data-do="resume" data-how="open">Resume</button>
+				<br />
+				<button data-do="pause" data-how="media">Pause A</button>
+				<button data-do="pause" data-how="voice">Pause B</button>
+				<button data-do="pause" data-how="stop">Pause C</button>
+				<button data-do="pause" data-how="skill">Pause D</button>
+				<br />
+				<button data-do="volume" data-level="20">Volume 20</button>
+				<button data-do="volume" data-level="40">Volume 40</button>
+			</section>
+			<section>
+				<h2>3. Automatic tests</h2>
+				<p>Formats takes about 3 minutes, and skips about 2. Leave the Echo alone while they run.</p>
+				<button data-do="formats">Test audio formats</button>
+				<button data-do="skips">Skip 10 times</button>
+			</section>
+			<section>
+				<h2>4. Native music skill</h2>
+				<p>Needs step 5 of the README. Uses real play, pause and next commands once a song is playing.</p>
+				<button data-do="nativePlay">Play</button>
+				<button data-do="nativeNext">Next</button>
+				<button data-do="nativePause">Pause</button>
+				<button data-do="nativeResume">Resume</button>
+				<br />
+				<button data-do="nativeSwap">Change the next song, then skip</button>
+				<button data-do="skips" data-native="true">Skip 10 times</button>
+				<p>After changing the next song, you should hear very low clicks.</p>
+			</section>
+			<section>
+				<h2>5. Group test</h2>
+				<p>Pick a speaker group in step 1, press Play under “Native music skill”, and listen to the clicks.</p>
+				<button data-do="group" data-answer="in sync">In sync</button>
+				<button data-do="group" data-answer="echoing">Out of sync</button>
+				<button data-do="group" data-answer="only one played">Only one played</button>
+				<button data-do="group" data-answer="nothing played">Nothing played</button>
+			</section>
+			<section>
+				<h2>Results</h2>
+				<div id="results"></div>
+			</section>
+		</main>
+		<section>
+			<h2>What’s happening</h2>
+			<pre id="log"></pre>
+		</section>
+		<script>
+			const $ = (id) => document.getElementById(id);
+			const ms = (value) => (value == null ? '–' : `${(value / 1000).toFixed(1)}s`);
+			let known = '';
+
+			function cell(row, text, className) {
+				const td = row.insertCell();
+				td.textContent = text;
+				if (className) td.className = className;
+			}
+
+			function table(headings, rows) {
+				const element = document.createElement('table');
+				const head = element.createTHead().insertRow();
+				for (const text of headings) {
+					const th = document.createElement('th');
+					th.textContent = text;
+					head.append(th);
+				}
+				const body = element.createTBody();
+				for (const cells of rows) {
+					const row = body.insertRow();
+					for (const value of cells) Array.isArray(value) ? cell(row, ...value) : cell(row, value);
+				}
+				return element;
+			}
+
+			const yes = (ok, text = ok ? 'Works' : 'Failed') => [text, ok ? 'good' : 'bad'];
+
+			function showResults({ timings, formats, skips, nativeSkips, queueChange, group }) {
+				const parts = [];
+				const formatRows = Object.values(formats).map(({ title, works, error }) => [title, yes(works), error ?? '']);
+				if (formatRows.length) parts.push(table(['Format', 'Plays', 'Why not'], formatRows));
+				if (skips) parts.push(`Skips: ${skips.worked} of ${skips.count} worked.`);
+				if (nativeSkips) parts.push(`Native skips: ${nativeSkips.worked} of ${nativeSkips.count} worked.`);
+				if (queueChange) parts.push(`Changing the next song: ${queueChange}.`);
+				if (group) parts.push(`Group: ${group}.`);
+				if (timings.length) {
+					const rows = timings.slice(-12).reverse().map((t) => [t.name, yes(t.ok), ms(t.commandAccepted), ms(t.skillAsked), ms(t.audioRequested), ms(t.amazonPlaying), ms(t.done), t.error ?? '']);
+					parts.push(table(['Test', 'Result', 'Amazon accepted', 'Skill asked', 'Audio fetched', 'Amazon says playing', 'Done', 'Error'], rows));
+				}
+				$('results').replaceChildren(...(parts.length ? parts.map((part) => (typeof part === 'string' ? Object.assign(document.createElement('p'), { textContent: part }) : part)) : ['Nothing yet.']));
+			}
+
+			async function refresh() {
+				try {
+					const state = await (await fetch('/state')).json();
+					$('signin').hidden = !state.signInUrl;
+					if (state.signInUrl) $('signin-link').href = state.signInUrl;
+					$('main').hidden = !state.signedIn;
+					const list = JSON.stringify(state.echos);
+					if (list !== known) {
+						known = list;
+						const picked = $('echo').value;
+						$('echo').replaceChildren(...state.echos.map(({ serial, name, model, online, group, plays }) => new Option(`${name} (${group ? 'group' : model})${online ? '' : ' – offline'}${plays ? '' : ' – may not play'}`, serial)));
+						if (state.echos.some(({ serial }) => serial === picked)) $('echo').value = picked;
+					}
+					for (const button of document.querySelectorAll('[data-do]')) button.disabled = !!state.busy;
+					showResults(state.results);
+					$('log').textContent = state.events.map(({ at, type, device, sound, error }) => [new Date(at).toLocaleTimeString(), type, sound, device, error].filter(Boolean).join('  ')).reverse().join('\n');
+					if (state.error) note(state.error, true);
+					else if (state.signInUrl) note('Sign in to Amazon to start.');
+					else if (!state.signedIn) note('Connecting to Amazon…');
+					else if (state.busy) note(`Testing ${state.busy}…`);
+					else if ($('note').textContent.endsWith('…') || $('note').textContent.startsWith('Sign in')) note('Ready.');
+				} catch {
+					note('The test server isn’t running.', true);
+				}
+			}
+
+			function note(text, bad = false) {
+				$('note').textContent = text;
+				$('note').className = bad ? 'bad' : '';
+			}
+
+			document.addEventListener('click', async (event) => {
+				const button = event.target.closest('[data-do]');
+				if (!button) return;
+				const { do: action, ...options } = button.dataset;
+				if (options.level) options.level = Number(options.level);
+				note(`Testing ${button.textContent.trim()}…`);
+				const response = await fetch(`/do/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ serial: $('echo').value, ...options }) });
+				const result = await response.json();
+				await refresh();
+				note(result.error || (result.ok ? `Done${result.done ? ` in ${ms(result.done)}` : ''}.` : 'That didn’t work. Nothing came back in time.'), !result.ok);
+			});
+
+			refresh();
+			setInterval(refresh, 1000);
+		</script>
+	</body>
+</html>

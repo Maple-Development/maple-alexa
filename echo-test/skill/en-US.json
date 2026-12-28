@@ -1,0 +1,23 @@
+{
+	"interactionModel": {
+		"languageModel": {
+			"invocationName": "maple player",
+			"intents": [
+				{
+					"name": "UpdateIntent",
+					"slots": [],
+					"samples": ["update", "to update", "keep going", "to keep going"]
+				},
+				{ "name": "AMAZON.PauseIntent", "samples": [] },
+				{ "name": "AMAZON.ResumeIntent", "samples": [] },
+				{ "name": "AMAZON.NextIntent", "samples": [] },
+				{ "name": "AMAZON.PreviousIntent", "samples": [] },
+				{ "name": "AMAZON.StopIntent", "samples": [] },
+				{ "name": "AMAZON.CancelIntent", "samples": [] },
+				{ "name": "AMAZON.HelpIntent", "samples": [] },
+				{ "name": "AMAZON.NavigateHomeIntent", "samples": [] }
+			],
+			"types": []
+		}
+	}
+}
