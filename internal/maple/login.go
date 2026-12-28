@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const Scope = "offline_access connect:device transfer:receive transfer:automatic"
+const Scope = "offline_access listening:write connect:device transfer:receive transfer:automatic"
 
 type PersonalToken string
 
@@ -81,13 +81,21 @@ func (l *Login) link(ctx context.Context) (string, error) {
 			UserCode    string `json:"user_code"`
 			Link        string `json:"verification_uri_complete"`
 			Interval    int    `json:"interval"`
+			Error       string `json:"error"`
 			Description string `json:"error_description"`
 		}
 		if err := l.post(ctx, "/device/code", url.Values{"scope": {Scope}}, &code); err != nil {
 			return "", err
 		}
 		if code.DeviceCode == "" {
-			return "", fmt.Errorf("Maple refused to link: %s", code.Description)
+			if code.Error == "invalid_scope" {
+				return "", errors.New("Maple refused to link because this app is missing a permission: turn on listening:write, connect:device, transfer:receive and transfer:automatic at https://play.maple.music/developers")
+			}
+			reason := code.Description
+			if reason == "" {
+				reason = code.Error
+			}
+			return "", fmt.Errorf("Maple refused to link: %s", reason)
 		}
 		l.Show(code.UserCode, code.Link)
 		token, err := l.poll(ctx, code.DeviceCode, time.Duration(max(code.Interval, 1))*time.Second)

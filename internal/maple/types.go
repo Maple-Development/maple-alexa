@@ -129,3 +129,31 @@ type Ended struct {
 	TransferID string `json:"transferId"`
 	Reason     string `json:"reason"`
 }
+
+type PlaybackStart struct {
+	PlaybackID   string   `json:"playbackId"`
+	Title        string   `json:"title"`
+	Artist       string   `json:"artist"`
+	Album        string   `json:"album"`
+	Duration     *float64 `json:"duration"`
+	Playing      bool     `json:"playing"`
+	Position     float64  `json:"position"`
+	PlaybackRate float64  `json:"playbackRate"`
+	Resume       bool     `json:"resume,omitempty"`
+}
+
+type PlaybackUpdate struct {
+	PlaybackID   string   `json:"playbackId"`
+	Playing      bool     `json:"playing"`
+	Position     float64  `json:"position"`
+	PlaybackRate float64  `json:"playbackRate"`
+	Duration     *float64 `json:"duration"`
+}
+
+type PlaybackStop struct {
+	PlaybackID string `json:"playbackId"`
+}
+
+type PlaybackOwnership struct {
+	PlaybackID string `json:"playbackId"`
+}

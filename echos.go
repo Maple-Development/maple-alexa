@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Maple-Development/maple-alexa/internal/alexa"
@@ -43,10 +44,12 @@ type house struct {
 	file      string
 	saved     map[string]place
 
-	client *amazon.Client
-	alias  string
-	only   []string
-	keeper *skill.Setup
+	client      *amazon.Client
+	alias       string
+	only        []string
+	share       []string
+	shareDenied atomic.Bool
+	keeper      *skill.Setup
 
 	workers sync.WaitGroup
 	running map[string]*running
@@ -118,14 +121,16 @@ func (h *house) add(ctx context.Context, name string, at place, speaker player.S
 		return nil, err
 	}
 	device := &player.Device{
-		ID:      at.ID,
-		Name:    name,
-		Host:    h.host,
-		API:     h.api,
-		Client:  client,
-		Store:   h.store,
-		Speaker: speaker,
-		Prepare: h.converter.Prepare,
+		ID:          at.ID,
+		Name:        name,
+		Host:        h.host,
+		API:         h.api,
+		Client:      client,
+		Store:       h.store,
+		Speaker:     speaker,
+		Prepare:     h.converter.Prepare,
+		Share:       h.shares(name),
+		ShareDenied: &h.shareDenied,
 	}
 	device.Memory = filepath.Join(filepath.Dir(h.file), "queues", at.ID+".json")
 	if h.covers != nil {
@@ -186,6 +191,16 @@ func (h *house) chosen(echos map[string][2]amazon.Device) map[string][2]amazon.D
 		})
 	}
 	return echos
+}
+
+func (h *house) shares(name string) bool {
+	if len(h.share) == 0 {
+		return true
+	}
+	if len(h.share) == 1 && strings.EqualFold(h.share[0], "none") {
+		return false
+	}
+	return slices.ContainsFunc(h.share, func(want string) bool { return strings.EqualFold(want, plain(name)) })
 }
 
 func plain(name string) string {

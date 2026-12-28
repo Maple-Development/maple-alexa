@@ -50,6 +50,7 @@ func run() error {
 	host := flag.String("device", env("DEVICE_NAME", hostname()), "what to call this device in Maple")
 	names := flag.String("names", "Echo", "names of the speakers, separated by commas, when you haven't signed in to Amazon")
 	only := flag.String("echos", os.Getenv("ECHOS"), "names of the only Echos to use, separated by commas")
+	share := flag.String("share", os.Getenv("SHARE_ECHOS"), "names of the only Echos to share to Maple, separated by commas, or none")
 	public := flag.String("public", os.Getenv("PUBLIC_URL"), "https address Alexa can reach this at")
 	listen := flag.String("listen", "127.0.0.1:3100", "address to listen on")
 	ffmpeg := flag.String("ffmpeg", env("FFMPEG", "ffmpeg"), "path to ffmpeg")
@@ -112,6 +113,7 @@ func run() error {
 		alias:     *alias,
 		keeper:    keeper,
 		only:      split(plain(*only)),
+		share:     split(plain(*share)),
 	}
 	if keeper != nil {
 		home.alias = keeper.State.Alias
