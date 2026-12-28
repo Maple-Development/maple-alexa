@@ -68,6 +68,7 @@ type pretendMaple struct {
 	uploads         chan coverUpload
 	denyPermission  bool
 	hangStart       bool
+	hangUpdate      bool
 	hangRelease     chan struct{}
 	uploadStatus    int
 	current         *pretendPlayback
@@ -273,7 +274,7 @@ func (m *pretendMaple) handlePlayback(conn *websocket.Conn, name string, payload
 		reply(maple.Reply{OK: false, Error: "This app needs the listening:write permission."})
 		return
 	}
-	if name == "playbackStart" && m.hangStart {
+	if name == "playbackStart" && m.hangStart || name == "playbackUpdate" && m.hangUpdate {
 		m.mu.Unlock()
 		return
 	}
@@ -956,6 +957,87 @@ func TestShareReconnectsWithResumeAndLeavesTakeoverAlone(t *testing.T) {
 	if owner != "other-echo" {
 		t.Fatalf("overwrote takeover: owner=%q", owner)
 	}
+}
+
+func TestShareSurvivesLostReplies(t *testing.T) {
+	oldEvery, oldTimeout := shareEvery, shareTimeout
+	shareEvery, shareTimeout = 60*time.Millisecond, 100*time.Millisecond
+	t.Cleanup(func() { shareEvery, shareTimeout = oldEvery, oldTimeout })
+
+	hang := func(server *pretendMaple, start, update bool) {
+		server.mu.Lock()
+		server.hangStart, server.hangUpdate = start, update
+		server.mu.Unlock()
+	}
+	begin := func(t *testing.T, server *pretendMaple) *shareRig {
+		r := newShareRig(t, server, "Kitchen", true, nil, nil, "")
+		a := fullSong("Alpha", "Artist A", "Album A", 200)
+		r.saveTracks(a)
+		r.send(maple.Command{Type: "continue", Snapshot: &maple.Snapshot{Current: a, Playing: true, Loop: "off"}})
+		return r
+	}
+	playing := func(t *testing.T, server *pretendMaple, want bool, plays int) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			server.mu.Lock()
+			ok := server.current != nil && server.current.playing == want && server.playCount == plays
+			server.mu.Unlock()
+			if ok {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("Maple never heard playing=%v with %d plays", want, plays)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	updated := func(t *testing.T, server *pretendMaple) {
+		t.Helper()
+		for {
+			if server.nextEvent(t, 3*time.Second).name == "playbackUpdate" {
+				return
+			}
+		}
+	}
+
+	t.Run("update", func(t *testing.T) {
+		server := newPretendMaple(t)
+		begin(t, server)
+		playing(t, server, true, 1)
+		hang(server, false, true)
+		updated(t, server)
+		hang(server, false, false)
+		for {
+			event := server.nextEvent(t, 3*time.Second)
+			if event.name == "playbackStart" && decodeStart(t, event).Resume {
+				break
+			}
+		}
+		updated(t, server)
+		playing(t, server, true, 1)
+	})
+
+	t.Run("start", func(t *testing.T) {
+		server := newPretendMaple(t)
+		hang(server, true, false)
+		begin(t, server)
+		decodeStart(t, server.nextEvent(t, 3*time.Second))
+		hang(server, false, false)
+		playing(t, server, true, 1)
+	})
+
+	t.Run("pause", func(t *testing.T) {
+		server := newPretendMaple(t)
+		r := begin(t, server)
+		playing(t, server, true, 1)
+		hang(server, true, true)
+		updated(t, server)
+		r.send(maple.Command{Type: "pause"})
+		time.Sleep(2 * shareTimeout)
+		hang(server, false, false)
+		playing(t, server, false, 1)
+	})
 }
 
 type logCapture struct {

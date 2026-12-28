@@ -23,7 +23,6 @@ import (
 )
 
 const (
-	shareTimeout       = 10 * time.Second
 	coverTimeout       = 15 * time.Second
 	maxShareText       = 512
 	maxPlaybackSeconds = 86400
@@ -32,8 +31,9 @@ const (
 )
 
 var (
-	shareEvery = 30 * time.Second
-	pauseLease = 85 * time.Second
+	shareEvery   = 30 * time.Second
+	pauseLease   = 85 * time.Second
+	shareTimeout = 10 * time.Second
 )
 
 type shareSnap struct {
@@ -359,15 +359,19 @@ func (d *Device) sharing(ctx context.Context) {
 		heartbeat.Reset(shareEvery)
 	}
 
+	retry := func(session *shareSession, snap shareSnap) {
+		if snap.playing || session.playing {
+			resetHeartbeat()
+		}
+	}
+
 	sendStart := func(session *shareSession, snap shareSnap, resume bool) (ok bool, disconnected bool) {
 		payload := d.startPayload(session.id, session.track, snap.playing, snap.position, resume)
 		reply, err := d.shareAsk(ctx, "playbackStart", payload)
 		if err != nil {
-			if errors.Is(err, socketio.ErrDisconnected) {
-				return false, true
-			}
 			slog.Debug("couldn't share playback", "device", d.Name, "error", err)
-			return false, false
+			retry(session, snap)
+			return false, true
 		}
 		if d.missingPermission(reply) {
 			return false, false
@@ -409,11 +413,9 @@ func (d *Device) sharing(ctx context.Context) {
 		payload := d.updatePayload(session.id, session.track, snap.playing, snap.position)
 		reply, err := d.shareAsk(ctx, "playbackUpdate", payload)
 		if err != nil {
-			if errors.Is(err, socketio.ErrDisconnected) {
-				return false, true
-			}
 			slog.Debug("couldn't update playback", "device", d.Name, "error", err)
-			return false, false
+			retry(session, snap)
+			return false, true
 		}
 		if d.missingPermission(reply) {
 			return false, false
@@ -534,7 +536,7 @@ func (d *Device) sharing(ctx context.Context) {
 		}
 
 		if !cur.recorded {
-			if snap.playing && (reconnected || snap.rev != cur.lastRev) {
+			if snap.playing && (tick || reconnected || snap.rev != cur.lastRev) {
 				resume := snap.ownerSeq > 0 && snap.ownerID == cur.id
 				sendStart(cur, snap, resume)
 			}
@@ -553,7 +555,7 @@ func (d *Device) sharing(ctx context.Context) {
 		}
 
 		if cur.needResume {
-			if !snap.playing {
+			if !snap.playing && !cur.playing {
 				cur.lastRev = snap.rev
 				stopTimer(heartbeat)
 				continue
@@ -589,9 +591,6 @@ func (d *Device) sharing(ctx context.Context) {
 				ok, disconnected := sendUpdate(cur, snap)
 				if disconnected {
 					cur.needResume = true
-					cur.playing = false
-					cur.pausedAt = time.Now()
-					cur.lastRev = snap.rev
 				} else if !ok && !d.ShareDenied.Load() {
 					cur.cede()
 				}
@@ -621,7 +620,6 @@ func (d *Device) sharing(ctx context.Context) {
 			ok, disconnected := sendUpdate(cur, snap)
 			if disconnected {
 				cur.needResume = true
-				stopTimer(heartbeat)
 			} else if !ok && !d.ShareDenied.Load() {
 				cur.cede()
 				stopTimer(heartbeat)
