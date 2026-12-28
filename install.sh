@@ -87,7 +87,7 @@ if [ ! -f "$SETTINGS" ]; then
 	fi
 	MAPLE_TOKEN=${MAPLE_TOKEN:-}
 	if [ -z "$MAPLE_TOKEN" ]; then
-		say "Make a personal token at https://play.maple.music/developers with connect:device, transfer:receive and transfer:automatic."
+		say "Make a personal token at https://play.maple.music/developers with listening:write, connect:device, transfer:receive and transfer:automatic."
 		printf 'Paste it here (it stays hidden): '
 		stty -echo </dev/tty
 		read -r MAPLE_TOKEN </dev/tty || true

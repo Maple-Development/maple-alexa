@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -91,5 +92,39 @@ func TestKeepsTheLoginWhenMapleIsDown(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(file); string(data) != saved {
 		t.Errorf("changed the login: %s", data)
+	}
+}
+
+func TestScopeAndMissingScopeMessage(t *testing.T) {
+	if !strings.Contains(Scope, "listening:write") {
+		t.Fatalf("Scope %q does not ask for listening:write", Scope)
+	}
+	var refreshedWithoutScope bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/auth/device/code":
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, `{"error":"invalid_scope","error_description":"invalid scope"}`)
+		case "/api/auth/oauth2/token":
+			if r.FormValue("grant_type") == "refresh_token" {
+				refreshedWithoutScope = r.FormValue("scope") == ""
+				fmt.Fprint(w, `{"access_token":"a1","refresh_token":"r1","expires_in":3600}`)
+			}
+		}
+	}))
+	defer server.Close()
+
+	file := filepath.Join(t.TempDir(), "old-login.json")
+	_ = os.WriteFile(file, []byte(`{"access":"a0","refresh":"r0","expires":"2020-01-01T00:00:00Z"}`), 0o600)
+	old := &Login{API: server.URL, ClientID: "app", File: file, Show: func(string, string) { t.Error("unexpected relink") }}
+	token, err := old.Token(context.Background(), false)
+	if err != nil || token != "a1" || !refreshedWithoutScope {
+		t.Fatalf("refresh failed: token=%q err=%v noScope=%v", token, err, refreshedWithoutScope)
+	}
+
+	fresh := &Login{API: server.URL, ClientID: "app", File: filepath.Join(t.TempDir(), "new.json"), Show: func(string, string) {}}
+	_, err = fresh.Token(context.Background(), false)
+	if err == nil || !strings.Contains(err.Error(), "listening:write") || !strings.Contains(err.Error(), "https://play.maple.music/developers") {
+		t.Fatalf("expected actionable error for invalid_scope, got %v", err)
 	}
 }

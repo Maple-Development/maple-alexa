@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf16"
 
@@ -40,44 +41,57 @@ type shown struct {
 }
 
 type Device struct {
-	ID      string
-	Name    string
-	Host    string
-	API     string
-	Client  *socketio.Client
-	Store   *songs.Store
-	Speaker Speaker
-	Prepare func(song songs.Song, path string)
-	Artwork Artwork
-	Memory  string
+	ID          string
+	Name        string
+	Host        string
+	API         string
+	Client      *socketio.Client
+	Store       *songs.Store
+	Speaker     Speaker
+	Prepare     func(song songs.Song, path string)
+	Artwork     Artwork
+	Memory      string
+	Share       bool
+	ShareDenied *atomic.Bool
 
-	mu       sync.Mutex
-	queue    queue
-	want     bool
-	turn     int
-	synced   int
-	live     bool
-	sounding bool
-	started  bool
-	leaving  bool
-	upNext   int64
-	touched  time.Time
-	settled  time.Time
-	odd      time.Time
-	lost     time.Time
-	alias    alias
-	quiet    time.Time
-	position time.Duration
-	since    time.Time
-	shown    shown
-	kept     []byte
-	loud     loudness
-	missing  map[string]bool
+	mu          sync.Mutex
+	queue       queue
+	want        bool
+	turn        int
+	synced      int
+	live        bool
+	sounding    bool
+	started     bool
+	leaving     bool
+	upNext      int64
+	touched     time.Time
+	settled     time.Time
+	odd         time.Time
+	lost        time.Time
+	alias       alias
+	quiet       time.Time
+	position    time.Duration
+	since       time.Time
+	shown       shown
+	kept        []byte
+	loud        loudness
+	missing     map[string]bool
+	playSeq     int
+	playRev     int
+	playActive  bool
+	playNew     bool
+	playSeeking bool
+	recalled    bool
+	playTrack   maple.Track
+	connects    int
+	ownerSeq    int
+	ownerID     string
 
 	control chan struct{}
 	fetch   chan struct{}
 	report  chan struct{}
 	volume  chan struct{}
+	shareCh chan struct{}
 	fetcher fetcher
 }
 
@@ -85,6 +99,10 @@ func (d *Device) Init() {
 	d.queue, d.missing = newQueue(), map[string]bool{}
 	d.loud.level, d.volume = 50, make(chan struct{}, 1)
 	d.control, d.fetch, d.report = make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
+	d.shareCh = make(chan struct{}, 1)
+	if d.ShareDenied == nil {
+		d.ShareDenied = &atomic.Bool{}
+	}
 	d.recall()
 }
 
@@ -94,6 +112,7 @@ func (d *Device) Run(ctx context.Context) error {
 	d.Client.On("connect:query", d.query(ctx))
 	d.Client.On("peer:incoming", d.incoming(ctx))
 	d.Client.On("peer:ended", d.ended)
+	d.Client.On("playbackOwnership", d.ownership)
 	var workers sync.WaitGroup
 	defer d.Store.Keep(d, nil)
 	defer workers.Wait()
@@ -104,6 +123,9 @@ func (d *Device) Run(ctx context.Context) error {
 	workers.Go(func() { d.watch(ctx) })
 	workers.Go(func() { d.sendVolume(ctx) })
 	workers.Go(func() { d.fetchSongs(ctx) })
+	if d.Share {
+		workers.Go(func() { d.sharing(ctx) })
+	}
 	return d.Client.Run(ctx)
 }
 
@@ -141,6 +163,10 @@ func (d *Device) register(ctx context.Context) {
 		return
 	}
 	slog.Info("connected to Maple", "device", d.Name)
+	d.mu.Lock()
+	d.connects++
+	d.mu.Unlock()
+	poke(d.shareCh)
 	d.sendState(ctx)
 	poke(d.fetch)
 }
@@ -227,6 +253,12 @@ func (d *Device) moveTo(position time.Duration) {
 func (d *Device) pause() {
 	d.position, d.started, d.want = d.now(), false, false
 	d.settled = time.Now()
+	d.playSeeking = false
+	if d.playNew {
+		d.stopPlay()
+	} else if d.playActive {
+		d.touchPlay()
+	}
 }
 
 func (d *Device) resume() {
@@ -237,11 +269,18 @@ func (d *Device) skip(by int) {
 	if d.queue.step(by) {
 		d.moveTo(0)
 		d.want = true
+		d.playNew = true
+		d.playSeeking = false
 	} else if by > 0 {
 		d.pause()
 		d.position = 0
+		d.stopPlay()
 	} else {
 		d.moveTo(0)
+		if d.playActive {
+			d.playSeeking = d.want
+			d.touchPlay()
+		}
 	}
 }
 
@@ -268,11 +307,19 @@ func (d *Device) apply(command maple.Command) maple.Reply {
 	case "previous":
 		if d.now() > restartAfter {
 			d.moveTo(0)
+			if d.playActive {
+				d.playSeeking = d.want
+				d.touchPlay()
+			}
 		} else {
 			d.skip(-1)
 		}
 	case "seek":
 		d.moveTo(seconds(command.Position))
+		if d.playActive {
+			d.playSeeking = d.want
+			d.touchPlay()
+		}
 	case "volume":
 		d.setVolume(int(command.Volume + 0.5))
 	case "shuffle":
@@ -286,6 +333,7 @@ func (d *Device) apply(command maple.Command) maple.Reply {
 		d.queue.index += command.Index + 1
 		d.moveTo(0)
 		d.want = true
+		d.playNew = true
 	case "playCollection":
 		return d.playCollection(command)
 	case "continue":
@@ -296,6 +344,10 @@ func (d *Device) apply(command maple.Command) maple.Reply {
 		clear(d.missing)
 		d.moveTo(seconds(command.Snapshot.Position))
 		d.want = command.Snapshot.Playing
+		d.playNew = true
+		if !d.want {
+			d.stopPlay()
+		}
 		return maple.Reply{OK: true, Result: &maple.QueueResult{Matched: true}}
 	case "enqueue":
 		if len(command.Tracks) == 0 {
@@ -309,6 +361,7 @@ func (d *Device) apply(command maple.Command) maple.Reply {
 		if empty {
 			d.moveTo(0)
 			d.want = true
+			d.playNew = true
 		}
 		return maple.Reply{OK: true, Result: &maple.QueueResult{Matched: true}}
 	default:
@@ -327,9 +380,11 @@ func (d *Device) skipMissing() {
 			break
 		}
 		d.moveTo(0)
+		d.playNew = true
 	}
 	if track := d.queue.current(); track != nil && d.missing[track.ID] {
 		d.want = false
+		d.stopPlay()
 	}
 }
 
@@ -387,6 +442,9 @@ func (d *Device) drive(ctx context.Context) {
 		fresh := d.live && (d.sounding || time.Since(d.quiet) < resumeWithin)
 		if hush {
 			d.sounding, d.quiet = false, time.Now()
+			if pending && !ready {
+				d.stopPlay()
+			}
 		}
 		d.mu.Unlock()
 
@@ -406,6 +464,11 @@ func (d *Device) play(ctx context.Context, last *attempt, turn int, pending, fre
 			d.mu.Lock()
 			if d.want && d.synced == d.turn {
 				d.started, d.since, d.sounding, d.settled = true, time.Now(), true, time.Now()
+				if d.playActive {
+					d.touchPlay()
+				} else if !d.recalled {
+					d.startPlay()
+				}
 			}
 			d.mu.Unlock()
 			poke(d.report)
@@ -435,6 +498,7 @@ func (d *Device) play(ctx context.Context, last *attempt, turn int, pending, fre
 			d.mu.Lock()
 			if d.turn == turn && d.synced != turn {
 				d.want, d.live, d.sounding = false, false, false
+				d.stopPlay()
 			}
 			d.mu.Unlock()
 			poke(d.report)

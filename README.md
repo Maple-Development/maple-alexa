@@ -25,7 +25,7 @@ You'll need:
 - **Echos set to English (US)**, and the Amazon account they're on
 - **Something that stays on**, like a Raspberry Pi (even a Zero 2 W), a Linux machine or a Windows PC
 - **[Tailscale](https://tailscale.com/download)** on it, signed in. It's free, and gives Alexa a safe way to reach the app. Any other https address that leads to port 3100 works too
-- **A [personal token](https://play.maple.music/developers)** from Maple, with `connect:device`, `transfer:receive` and `transfer:automatic`
+- **A [personal token](https://play.maple.music/developers)** from Maple, with `listening:write`, `connect:device`, `transfer:receive` and `transfer:automatic` (if you already have one, turn on `listening:write` on its page and restart the app)
 
 Setup takes about 10 minutes, plus a wait of around 15 to 30 minutes while Alexa learns a new name. You only do it once.
 
@@ -156,6 +156,7 @@ These go in `maple-alexa.env` next to the app, or in `/etc/maple-alexa.env` if y
 | `PUBLIC_URL`  | The https address Alexa can reach the app at   | Required                  |
 | `MAPLE_TOKEN` | Your personal token                            | Required                  |
 | `ECHOS`       | The only Echos to use, separated by commas     | All of them               |
+| `SHARE_ECHOS` | The only Echos to share to Maple, or `none`    | All of them               |
 | `DEVICE_NAME` | What this device is called in Maple              | Its own name              |
 | `SKILL_NAME`  | What you call it when you talk to Alexa        | `maple music`             |
 | `SONG_LIMIT`  | How many MB of songs to keep                   | `5000`                    |

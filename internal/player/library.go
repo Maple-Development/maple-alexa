@@ -244,5 +244,6 @@ func (d *Device) playCollection(command maple.Command) maple.Reply {
 	clear(d.missing)
 	d.moveTo(0)
 	d.want = true
+	d.playNew = true
 	return maple.Reply{OK: true}
 }

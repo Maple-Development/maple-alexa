@@ -113,4 +113,5 @@ func (d *Device) recall() {
 	}
 	d.since, d.started, d.want = kept.Since, true, true
 	d.live, d.sounding, d.upNext = true, true, kept.Next
+	d.recalled = true
 }

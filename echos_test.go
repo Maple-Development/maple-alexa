@@ -82,3 +82,22 @@ func TestOnlyUsesChosenEchos(t *testing.T) {
 		}
 	}
 }
+
+func TestSharesChosenEchos(t *testing.T) {
+	names := []string{"Sam’s Room", "Kitchen", "Everywhere"}
+	for setting, want := range map[string][]bool{
+		"":                    {true, true, true},
+		"none":                {false, false, false},
+		" NONE ":              {false, false, false},
+		"sam's room":          {true, false, false},
+		"Sam’s Room, Kitchen": {true, true, false},
+		"Sam":                 {false, false, false},
+	} {
+		h := &house{share: split(plain(setting))}
+		for i, name := range names {
+			if got := h.shares(name); got != want[i] {
+				t.Errorf("%q for %q: got %v, wanted %v", setting, name, got, want[i])
+			}
+		}
+	}
+}

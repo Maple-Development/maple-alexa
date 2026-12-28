@@ -107,6 +107,7 @@ func (d *Device) advance(at int) {
 	d.position, d.since, d.started = 0, time.Now(), true
 	d.settled = time.Now()
 	d.upNext, d.leaving = 0, false
+	d.startPlay()
 }
 
 func (d *Device) Following(key string) (Item, bool) {
@@ -147,6 +148,7 @@ func (d *Device) Preceding(key string) (Item, bool) {
 			return Item{}, false
 		}
 		d.moveTo(0)
+		d.playNew = true
 	}
 	if d.queue.current() == nil {
 		return Item{}, false
@@ -164,6 +166,7 @@ func (d *Device) Jump(key string) (Item, bool) {
 	}
 	d.queue.index = at
 	d.moveTo(0)
+	d.playNew = true
 	return d.load(), true
 }
 
@@ -217,6 +220,12 @@ func (d *Device) Fetched(key string) {
 	switch {
 	case at == d.queue.index && !d.started && d.want && d.synced == d.turn:
 		d.started, d.since, d.settled = true, time.Now(), time.Now()
+		d.playSeeking = false
+		if !d.playActive || d.playNew {
+			d.startPlay()
+		} else {
+			d.touchPlay()
+		}
 	case d.leaving && d.queue.items[at].key == d.upNext:
 		d.advance(at)
 	default:
@@ -229,6 +238,8 @@ func (d *Device) stop() {
 	d.position, d.started, d.want = 0, false, false
 	d.live, d.sounding, d.lost = false, false, time.Time{}
 	d.upNext, d.leaving = 0, false
+	d.recalled = false
+	d.stopPlay()
 }
 
 func (d *Device) finish() {

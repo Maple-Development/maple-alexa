@@ -71,6 +71,13 @@ func (c *Client) OnConnect(handler func(ctx context.Context)) {
 	c.onConnect = handler
 }
 
+func (c *Client) Token(ctx context.Context, renew bool) (string, error) {
+	if c == nil || c.tokens == nil {
+		return "", ErrDisconnected
+	}
+	return c.tokens.Token(ctx, renew)
+}
+
 func (c *Client) Run(ctx context.Context) error {
 	backoff := minBackoff
 	renew := false

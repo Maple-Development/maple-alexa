@@ -130,6 +130,7 @@ func (d *Device) Observe(state State) {
 		d.pause()
 		d.live, d.sounding = false, false
 		d.odd, d.lost = time.Time{}, time.Now()
+		d.stopPlay()
 		changed = true
 	}
 }
@@ -142,6 +143,11 @@ func (d *Device) follow(state State) bool {
 		d.odd = time.Time{}
 		d.position, d.started, d.want = state.Position, false, false
 		d.sounding, d.quiet = false, time.Now()
+		if !state.Paused {
+			d.stopPlay()
+		} else if d.playActive {
+			d.touchPlay()
+		}
 		return true
 	}
 	d.odd = time.Time{}
@@ -150,5 +156,15 @@ func (d *Device) follow(state State) bool {
 	}
 	d.position, d.since, d.started = state.Position, time.Now(), true
 	d.want, d.sounding = true, true
+	if d.playActive {
+		d.touchPlay()
+	} else if !d.recalled {
+		if current := d.queue.current(); current != nil && d.playSeq > 0 && d.playTrack.ID == current.ID {
+			d.playActive = true
+			d.touchPlay()
+		} else {
+			d.startPlay()
+		}
+	}
 	return true
 }
